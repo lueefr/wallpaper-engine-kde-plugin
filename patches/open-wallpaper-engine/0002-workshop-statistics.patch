@@ -1,0 +1,13 @@
+diff --git a/plugins/waywallen/wallpaper_engine/map.lua b/plugins/waywallen/wallpaper_engine/map.lua
+--- a/plugins/waywallen/wallpaper_engine/map.lua
++++ b/plugins/waywallen/wallpaper_engine/map.lua
+@@ -54,4 +54,8 @@
+     field("subscribers", tr("Subscribers"), item.subscriptions or item.lifetime_subscriptions)
+     field("favorites", tr("Favorites"), item.favorited)
+     field("votes_up", tr("Upvotes"), (item.vote_data or {}).votes_up)
++    field("rating", tr("Rating"), (item.vote_data or {}).score)
++    field("votes_down", tr("Downvotes"), (item.vote_data or {}).votes_down)
++    field("views", tr("Views"), item.views)
++    field("lifetime_subscriptions", tr("Lifetime subscriptions"), item.lifetime_subscriptions)
+     return out
+ end
