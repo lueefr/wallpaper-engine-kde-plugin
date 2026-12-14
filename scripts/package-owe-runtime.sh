@@ -202,10 +202,30 @@ while IFS= read -r -d '' library; do
 done < <(find "$RUNTIME_LIB" -maxdepth 1 -type f -name 'lib*.so*' -print0)
 
 unset LD_LIBRARY_PATH
+
+# Validate the ELF RUNPATHs from the exact directory layout created by the
+# installer: waywallen/plugins/<plugin>/bin and waywallen/.runtime/lib.
+validation_root="$(mktemp -d "${TMPDIR:-/tmp}/owe-relocation-test.XXXXXXXX")"
+validation_waywallen="$validation_root/waywallen"
+validation_plugins="$validation_waywallen/plugins"
+validation_owe="$validation_plugins/org.waywallen.open-wallpaper-engine"
+validation_video="$validation_plugins/org.waywallen.video"
+validation_runtime="$validation_waywallen/.runtime/lib"
+mkdir -p "$validation_owe" "$validation_video" "$validation_runtime"
+cp -a "$BUNDLE_DIR/." "$validation_owe/"
+rm -rf "$validation_owe/bundled-plugins" "$validation_owe/bundled-runtime"
+cp -a "$VIDEO_BUNDLE/." "$validation_video/"
+cp -a "$RUNTIME_LIB/." "$validation_runtime/"
+
+cleanup_validation() {
+    rm -rf -- "$validation_root"
+}
+trap cleanup_validation EXIT
+
 for binary in \
-    "$BUNDLE_DIR/bin/owe-scene" \
-    "$BUNDLE_DIR/bin/weweb/owe-web" \
-    "$VIDEO_BUNDLE/bin/waywallen-video-renderer"; do
+    "$validation_owe/bin/owe-scene" \
+    "$validation_owe/bin/weweb/owe-web" \
+    "$validation_video/bin/waywallen-video-renderer"; do
     dependencies="$(ldd "$binary")" || fail "Could not inspect relocated renderer: $binary"
     if grep -q 'not found' <<< "$dependencies"; then
         printf '%s\n' "$dependencies" >&2
@@ -218,6 +238,8 @@ for binary in \
         fail "A renderer still contains the build checkout in RUNPATH: $binary"
     fi
 done
+cleanup_validation
+trap - EXIT
 
 shopt -s nullglob
 packages=("$DIST_DIR"/open-wallpaper-engine-*-linux-"$(uname -m)".zip)
