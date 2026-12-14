@@ -171,6 +171,11 @@ conda install -p "$ENV_PREFIX" --yes --override-channels \\
 # Clang's native LIBRARY_PATH search path.
 export LIBRARY_PATH="$CONDA_PREFIX/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
 
+# The protobuf build tool executes protoc-gen-liproto before AppImage staging.
+# It therefore needs the same ABI runtime libraries visible to the dynamic loader.
+export LD_LIBRARY_PATH="$CONDA_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+
 """
 if activate not in source:
     raise SystemExit("Could not locate Conda activation in the Waywallen AppImage script.")
@@ -197,6 +202,8 @@ grep -Fq 'build.linker-options=' "$build_script" \
     || fail "o caminho das bibliotecas ABI Conda não foi adicionado ao linker"
 grep -Fq 'export LIBRARY_PATH="$CONDA_PREFIX/lib' "$build_script" \
     || fail "o Clang não recebeu o caminho das bibliotecas ABI Conda via LIBRARY_PATH"
+grep -Fq 'export LD_LIBRARY_PATH="$CONDA_PREFIX/lib' "$build_script" \
+    || fail "o protoc não recebeu o caminho das bibliotecas ABI Conda via LD_LIBRARY_PATH"
 grep -Fq 'tools.pkg-config.library-path=' "$build_script" \
     && fail "library-path não pode substituir os caminhos pkg-config nativos do sistema"
 
