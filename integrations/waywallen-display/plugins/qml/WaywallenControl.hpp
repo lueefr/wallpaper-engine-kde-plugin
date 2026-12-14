@@ -114,6 +114,7 @@ private:
     void handleLibraryAutoDetect(const QByteArray& payload);
     void handleRemoteAvailability(const QByteArray& payload);
     void handleRemoteSearch(const QByteArray& payload);
+    void handleSubscriptionStatus(const QByteArray& payload);
     void handleQrLoginProgress(const QByteArray& payload);
     void selectWallpaper(const QString& wallpaperId);
 

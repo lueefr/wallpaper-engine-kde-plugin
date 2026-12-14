@@ -409,7 +409,7 @@ void WaywallenControl::subscribeWorkshopItem(const QString& itemId, bool subscri
     appendString(body, 1, m_sourceId);
     appendString(body, 2, itemId);
     appendInteger(body, 3, subscribed ? 1 : 0);
-    sendRequest(71, body, QStringLiteral("subscription_set"));
+    sendRequest(71, body, QStringLiteral("subscription_set:") + itemId);
 }
 
 void WaywallenControl::beginSteamLogin() {
@@ -529,14 +529,22 @@ void WaywallenControl::handleResponse(const QByteArray& payload) {
                 emit loginStatusChanged();
             }
         }
-    } else if (operation == QStringLiteral("subscription_set")) {
+    } else if (operation == QStringLiteral("subscription_status")) {
+        const auto* result = findField(response, 70);
+        if (result && result->wire == 2) handleSubscriptionStatus(result->bytes);
+    } else if (operation.startsWith(QStringLiteral("subscription_set:"))) {
         const auto* result = findField(response, 71);
         if (result && result->wire == 2) {
             QVector<Field> subscription;
-            if (decodeFields(result->bytes, subscription) && integerField(subscription, 1) == 0)
+            if (!decodeFields(result->bytes, subscription) ||
+                integerField(subscription, 1) == 0) {
                 setError(stringField(subscription, 2));
-            else
-                setError({});
+            } else {
+                QByteArray body;
+                appendString(body, 1, m_sourceId);
+                appendString(body, 2, operation.section(QLatin1Char(':'), 1));
+                sendRequest(70, body, QStringLiteral("subscription_status"));
+            }
         }
     } else if (operation == QStringLiteral("wallpaper_apply")) {
         setError({});
@@ -747,6 +755,49 @@ void WaywallenControl::handleRemoteSearch(const QByteArray& payload) {
     }
     m_workshopItems = items;
     emit workshopItemsChanged();
+    setError({});
+
+    // Query subscription state separately. For subscription-only sources,
+    // the search response's "downloaded" flag is always false and must not
+    // be used as a proxy for Steam subscription state.
+    if (!m_workshopItems.isEmpty()) {
+        QByteArray body;
+        appendString(body, 1, m_sourceId);
+        for (const auto& item : m_workshopItems)
+            appendString(body, 2, item.toMap().value(QStringLiteral("id")).toString());
+        sendRequest(70, body, QStringLiteral("subscription_status"));
+    }
+}
+
+void WaywallenControl::handleSubscriptionStatus(const QByteArray& payload) {
+    QVector<Field> result;
+    if (!decodeFields(payload, result)) return;
+    const QString error = stringField(result, 2);
+    if (!error.isEmpty()) {
+        setError(error);
+        return;
+    }
+
+    QHash<QString, bool> states;
+    for (const auto& field : result) {
+        if (field.number != 1 || field.wire != 2) continue;
+        QVector<Field> state;
+        if (!decodeFields(field.bytes, state)) continue;
+        const QString id = stringField(state, 1);
+        if (!id.isEmpty())
+            states.insert(id, integerField(state, 2) == 2);
+    }
+
+    bool changed = false;
+    for (auto& item : m_workshopItems) {
+        QVariantMap value = item.toMap();
+        const QString id = value.value(QStringLiteral("id")).toString();
+        if (!states.contains(id)) continue;
+        value.insert(QStringLiteral("subscribed"), states.value(id));
+        item = value;
+        changed = true;
+    }
+    if (changed) emit workshopItemsChanged();
     setError({});
 }
 

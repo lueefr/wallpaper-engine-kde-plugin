@@ -484,9 +484,10 @@ ColumnLayout {
                                     opacity: 0.7
                                 }
                                 QQC2.Button {
-                                    text: modelData.downloaded ? "Já está na biblioteca" : "Assinar"
-                                    enabled: control.connected && !modelData.downloaded
-                                    onClicked: control.subscribeWorkshopItem(modelData.id, true)
+                                    text: modelData.subscribed ? "Remover assinatura" : "Assinar"
+                                    enabled: control.connected
+                                    onClicked: control.subscribeWorkshopItem(
+                                                   modelData.id, !modelData.subscribed)
                                 }
                             }
                         }
