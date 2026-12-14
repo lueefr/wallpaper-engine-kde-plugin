@@ -87,6 +87,26 @@ if "tools.pkg-config.executable=" in source:
 # The upstream builder forcibly checks out WAYWALLEN_REF immediately before
 # building the bridge and renderer. Inject the compatibility patch after that
 # checkout so the forced reset cannot discard it.
+# Retry only transient registry and network failures from Lito. Compiler,
+# package graph and source errors fail immediately instead of being hidden.
+retry_anchor = 'fail() {'
+retry_end = source.find('\\n', source.find(retry_anchor))
+if retry_end < 0:
+    raise SystemExit("Could not find the Lito build script error handler.")
+retry_function = "lito_retry() {\n    local max_attempts=\"${LITO_INSTALL_RETRIES:-5}\"\n    local attempt=1\n    local delay=5\n    local status=0\n    local log_file\n\n    if ! [[ \"$max_attempts\" =~ ^[1-9][0-9]*$ ]]; then\n        max_attempts=5\n    fi\n\n    while true; do\n        log_file=\"$(mktemp)\"\n        if \"$@\" 2>&1 | tee \"$log_file\"; then\n            rm -f \"$log_file\"\n            return 0\n        else\n            status=\"${PIPESTATUS[0]}\"\n        fi\n\n        if grep -Eiq 'curl exit code 28|SSL connection timeout|timed out|temporary failure in name resolution|connection reset by peer|HTTP (429|5[0-9]{2})' \"$log_file\"; then\n            if (( attempt < max_attempts )); then\n                printf 'Lito registry/network request failed (attempt %d/%d); retrying in %ds.\\n' \"$attempt\" \"$max_attempts\" \"$delay\" >&2\n                rm -f \"$log_file\"\n                sleep \"$delay\"\n                delay=$((delay < 30 ? delay * 2 : 30))\n                ((attempt += 1))\n                continue\n            fi\n        else\n            printf 'Lito failed for a non-retryable reason (exit %d).\\n' \"$status\" >&2\n        fi\n\n        rm -f \"$log_file\"\n        return \"$status\"\n    done\n}\n"
+if "lito_retry()" not in source:
+    source = source[:retry_end + 1] + retry_function + source[retry_end + 1:]
+
+bridge_command = '"$LITO_BIN" -C "$WAYWALLEN_SRC" install -p waywallen-bridge'
+plugin_command = 'OWE_WAYWALLEN_PLUGIN_BUNDLE_LAYOUT=ON "$LITO_BIN" install'
+if source.count(bridge_command) != 1 or source.count(plugin_command) != 1:
+    raise SystemExit("The upstream Lito build commands changed; refusing to inject retries.")
+source = source.replace(bridge_command, 'lito_retry ' + bridge_command, 1)
+source = source.replace(
+    plugin_command,
+    'lito_retry env OWE_WAYWALLEN_PLUGIN_BUNDLE_LAYOUT=ON "$LITO_BIN" install',
+    1,
+)
 video_anchor = 'info "Preparing shared waywallen build dependencies"' + chr(10)
 video_call = (
     'info "Applying VA-API DRM PRIME import fallback"' + chr(10)
@@ -164,5 +184,18 @@ if ! grep -Fq 'apply-waywallen-video-fallback.sh' "$repo_dir/scripts/build_waywa
     printf 'Could not inject the VA-API fallback after the Waywallen checkout.\n' >&2
     exit 1
 fi
+
+grep -Fq 'lito_retry() {' "$repo_dir/scripts/build_waywallen_plugin.sh" || {
+    printf 'Could not install the transient Lito registry retry wrapper.\n' >&2
+    exit 1
+}
+grep -Fq 'lito_retry "$LITO_BIN" -C "$WAYWALLEN_SRC" install' "$repo_dir/scripts/build_waywallen_plugin.sh" || {
+    printf 'Waywallen bridge build is not using Lito retry handling.\n' >&2
+    exit 1
+}
+grep -Fq 'lito_retry env OWE_WAYWALLEN_PLUGIN_BUNDLE_LAYOUT=ON "$LITO_BIN" install' "$repo_dir/scripts/build_waywallen_plugin.sh" || {
+    printf 'OWE plugin build is not using Lito retry handling.\n' >&2
+    exit 1
+}
 
 printf 'Review with: git -C %q diff --check && git -C %q diff\n' "$repo_dir" "$repo_dir"
