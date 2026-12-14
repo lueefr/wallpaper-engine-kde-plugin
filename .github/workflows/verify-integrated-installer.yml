@@ -11,12 +11,14 @@ on:
       - "integrations/waywallen-display/**"
       - "tests/**"
       - ".github/workflows/verify-integrated-installer.yml"
+      - ".github/workflows/build-integrated-bundle.yml"
   pull_request:
     paths:
       - "install.sh"
       - "scripts/**"
       - "integrations/waywallen-display/**"
       - ".github/workflows/verify-integrated-installer.yml"
+      - ".github/workflows/build-integrated-bundle.yml"
 
 permissions:
   contents: read
@@ -53,6 +55,41 @@ jobs:
           for index, program in enumerate(programs, start=1):
               compile(program, f"install.sh:python-block-{index}", "exec")
           print(f"Validated {len(programs)} embedded Python blocks")
+          PY
+
+      - name: Verify component build cache contract
+        run: |
+          python3 - <<'PY'
+          import pathlib
+
+          source = pathlib.Path(".github/workflows/build-integrated-bundle.yml").read_text(encoding="utf-8")
+          jobs = {
+              "build-waywallen": ("waywallen-cache", "waywallen-build-v1-", "cache-output/waywallen"),
+              "build-owe": ("owe-cache", "owe-plugin-build-v1-", "open-wallpaper-engine/dist"),
+              "build-display": ("display-cache", "waywallen-kde-build-v1-", "waywallen-display/build"),
+          }
+          starts = sorted((source.index(f"  {name}:"), name) for name in jobs)
+          for index, (start, name) in enumerate(starts):
+              end = starts[index + 1][0] if index + 1 < len(starts) else source.index("  package:", start)
+              block = source[start:end]
+              cache_id, key_prefix, output_path = jobs[name]
+              required = (
+                  "actions/cache/restore@v4",
+                  "actions/cache/save@v4",
+                  f"id: {cache_id}",
+                  key_prefix,
+                  "restore-keys:",
+                  f"steps.{cache_id}.outputs.cache-hit != 'true'",
+                  output_path,
+              )
+              missing = [value for value in required if value not in block]
+              if missing:
+                  raise SystemExit(f"{name} cache contract missing: {', '.join(missing)}")
+              upload = block.find("actions/upload-artifact@v4")
+              save = block.find("actions/cache/save@v4")
+              if upload < 0 or save < upload:
+                  raise SystemExit(f"{name} cache must only be saved after artifact upload succeeds.")
+          print("Verified independent architecture caches, exact-hit build skipping and success-only cache saves.")
           PY
 
       - name: Verify installer contract

@@ -154,6 +154,14 @@ jobs:
         with:
           path: distribution
 
+      - name: Check out the matching waywallen-display source
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/waywallen-display
+          ref: ${{ needs.resolve.outputs.display_sha }}
+          path: waywallen-display-src
+          fetch-depth: 0
+
       - name: Install Linux build prerequisites
         run: |
           sudo apt-get update
@@ -180,34 +188,91 @@ jobs:
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - name: Cache Waywallen build dependencies
-        uses: actions/cache@v4
+      - name: Restore Waywallen build and artifact cache
+        id: waywallen-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             waywallen/build/conda-envs/waywallen
+            waywallen/build/.cache
+            waywallen/build/release
+            waywallen/build/tools
+            waywallen/build/compat
+            waywallen-display-src/target
+            ~/.local/share/lito
             ~/.cargo/registry
             ~/.cargo/git
-          key: waywallen-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ hashFiles('waywallen/environment.yml', 'waywallen/scripts/build_appimage.sh') }}
+            cache-output/waywallen
+          key: waywallen-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('waywallen/**', 'waywallen-display-src/**', 'distribution/scripts/apply-waywallen-build-compat.sh', 'distribution/patches/waywallen/**') }}
+          restore-keys: |
+            waywallen-build-v1-${{ runner.os }}-${{ matrix.arch }}-
+            waywallen-${{ runner.os }}-${{ matrix.arch }}-
+
+      - name: Prepare Waywallen output cache for a rebuild
+        if: steps.waywallen-cache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf cache-output/waywallen
+          mkdir -p cache-output/waywallen
 
       - name: Apply the upstream package compatibility fix
+        if: steps.waywallen-cache.outputs.cache-hit != 'true'
         run: |
           bash distribution/scripts/apply-waywallen-build-compat.sh "$GITHUB_WORKSPACE/waywallen"
           git -C waywallen diff --check
 
       - name: Build the Waywallen AppImage using the matching display source
+        if: steps.waywallen-cache.outputs.cache-hit != 'true'
         working-directory: waywallen
         env:
           WAYWALLEN_DISPLAY_REF: ${{ needs.resolve.outputs.display_sha }}
           WAYWALLEN_DISPLAY_SRC: ${{ github.workspace }}/waywallen-display-src
-        run: bash ./scripts/build_appimage.sh
+        run: |
+          bash ./scripts/build_appimage.sh
+          mkdir -p "$GITHUB_WORKSPACE/cache-output/waywallen"
+          shopt -s nullglob
+          appimages=(waywallen-*.AppImage)
+          (( ${#appimages[@]} == 1 )) || {
+            printf 'Expected exactly one Waywallen AppImage; found %s\n' "${#appimages[@]}" >&2
+            exit 1
+          }
+          cp "${appimages[0]}" "$GITHUB_WORKSPACE/cache-output/waywallen/"
+          [[ ! -f "${appimages[0]}.zsync" ]] || cp "${appimages[0]}.zsync" "$GITHUB_WORKSPACE/cache-output/waywallen/"
+
+      - name: Validate cached or rebuilt Waywallen AppImage
+        run: |
+          shopt -s nullglob
+          appimages=(cache-output/waywallen/*.AppImage)
+          (( ${#appimages[@]} == 1 )) || {
+            printf 'Expected exactly one cached Waywallen AppImage; found %s\n' "${#appimages[@]}" >&2
+            exit 1
+          }
+          test -s "${appimages[0]}"
+          file "${appimages[0]}"
 
       - name: Upload Waywallen AppImage
         uses: actions/upload-artifact@v4
         with:
           name: waywallen-appimage-${{ matrix.arch }}
-          path: waywallen/waywallen-*.AppImage
+          path: cache-output/waywallen/*.AppImage
           if-no-files-found: error
           retention-days: 7
+
+      - name: Save successful Waywallen build cache
+        if: steps.waywallen-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            waywallen/build/conda-envs/waywallen
+            waywallen/build/.cache
+            waywallen/build/release
+            waywallen/build/tools
+            waywallen/build/compat
+            waywallen-display-src/target
+            ~/.local/share/lito
+            ~/.cargo/registry
+            ~/.cargo/git
+            cache-output/waywallen
+          key: waywallen-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('waywallen/**', 'waywallen-display-src/**', 'distribution/scripts/apply-waywallen-build-compat.sh', 'distribution/patches/waywallen/**') }}
 
   build-owe:
     name: Build patched Open Wallpaper Engine (${{ matrix.arch }})
@@ -280,23 +345,48 @@ jobs:
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - name: Cache OWE build environment
-        uses: actions/cache@v4
+      - name: Restore OWE build and artifact cache
+        id: owe-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             open-wallpaper-engine/build/conda-envs/owe-plugin
+            open-wallpaper-engine/build/.cache
+            open-wallpaper-engine/build/release
+            open-wallpaper-engine/build/waywallen-bridge-install
+            open-wallpaper-engine/build/waywallen-plugin-bundle
+            open-wallpaper-engine/build/waywallen-plugin-symbols
+            open-wallpaper-engine/dist
+            waywallen-src/target
+            ~/.local/share/lito
             ~/.cargo/registry
             ~/.cargo/git
-          key: owe-plugin-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.owe_sha }}-${{ hashFiles('open-wallpaper-engine/environment.yml', 'open-wallpaper-engine/scripts/build_waywallen_plugin.sh') }}
+          key: owe-plugin-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.owe_sha }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ hashFiles('open-wallpaper-engine/**', 'waywallen-src/**', 'distribution/scripts/apply-owe-compat.sh', 'distribution/patches/open-wallpaper-engine/**') }}
+          restore-keys: |
+            owe-plugin-build-v1-${{ runner.os }}-${{ matrix.arch }}-
+            owe-plugin-${{ runner.os }}-${{ matrix.arch }}-
 
       - name: Apply the per-wallpaper Scene compatibility patch
+        if: steps.owe-cache.outputs.cache-hit != 'true'
         run: |
           bash distribution/scripts/apply-owe-compat.sh "$GITHUB_WORKSPACE/open-wallpaper-engine"
           git -C open-wallpaper-engine diff --check
 
       - name: Build OWE against the matching Waywallen bridge
+        if: steps.owe-cache.outputs.cache-hit != 'true'
         working-directory: open-wallpaper-engine
         run: bash ./scripts/build_waywallen_plugin.sh
+
+      - name: Validate cached or rebuilt OWE package
+        run: |
+          shopt -s nullglob
+          packages=(open-wallpaper-engine/dist/open-wallpaper-engine-*-linux-*.zip)
+          (( ${#packages[@]} == 1 )) || {
+            printf 'Expected exactly one OWE package; found %s\n' "${#packages[@]}" >&2
+            exit 1
+          }
+          test -s "${packages[0]}"
+          unzip -t "${packages[0]}" >/dev/null
 
       - name: Upload patched OWE package
         uses: actions/upload-artifact@v4
@@ -305,6 +395,24 @@ jobs:
           path: open-wallpaper-engine/dist/open-wallpaper-engine-*-linux-*.zip
           if-no-files-found: error
           retention-days: 7
+
+      - name: Save successful OWE build cache
+        if: steps.owe-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            open-wallpaper-engine/build/conda-envs/owe-plugin
+            open-wallpaper-engine/build/.cache
+            open-wallpaper-engine/build/release
+            open-wallpaper-engine/build/waywallen-bridge-install
+            open-wallpaper-engine/build/waywallen-plugin-bundle
+            open-wallpaper-engine/build/waywallen-plugin-symbols
+            open-wallpaper-engine/dist
+            waywallen-src/target
+            ~/.local/share/lito
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: owe-plugin-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.owe_sha }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ hashFiles('open-wallpaper-engine/**', 'waywallen-src/**', 'distribution/scripts/apply-owe-compat.sh', 'distribution/patches/open-wallpaper-engine/**') }}
 
   build-display:
     name: Build integrated KDE wallpaper package (${{ matrix.arch }})
@@ -348,12 +456,23 @@ jobs:
             qt6-base-dev qt6-declarative-dev qt6-websockets-dev \
             libegl-dev libgles-dev libgbm-dev libdrm-dev libvulkan-dev
 
+      - name: Restore KDE package build cache
+        id: display-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: waywallen-display/build
+          key: waywallen-kde-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('waywallen-display/**', 'distribution/integrations/waywallen-display/**', 'distribution/scripts/apply-waywallen-display-integration.sh') }}
+          restore-keys: |
+            waywallen-kde-build-v1-${{ runner.os }}-${{ matrix.arch }}-
+
       - name: Add the Wallpaper Engine control panel to the KDE package
+        if: steps.display-cache.outputs.cache-hit != 'true'
         run: |
           bash distribution/scripts/apply-waywallen-display-integration.sh "$GITHUB_WORKSPACE/waywallen-display"
           git -C waywallen-display diff --check
 
       - name: Build the self-contained KDE wallpaper package
+        if: steps.display-cache.outputs.cache-hit != 'true'
         working-directory: waywallen-display
         run: bash ./scripts/build_kde_embed.sh
 
@@ -375,6 +494,13 @@ jobs:
           path: waywallen-display/build/waywallen-kde-*.zip
           if-no-files-found: error
           retention-days: 7
+
+      - name: Save successful KDE package build cache
+        if: steps.display-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: waywallen-display/build
+          key: waywallen-kde-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('waywallen-display/**', 'distribution/integrations/waywallen-display/**', 'distribution/scripts/apply-waywallen-display-integration.sh') }}
 
   package:
     name: Publish three independent components (${{ matrix.arch }})
