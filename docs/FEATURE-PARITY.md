@@ -45,7 +45,7 @@ It extends the Scene renderer's user properties and runtime controls. It must be
 2. Apply the patch from this repository:
 
    ```sh
-   /path/to/wallpaper-engine-kde-plugin/scripts/apply-owe-compat.sh "$PWD"
+   bash /path/to/wallpaper-engine-kde-plugin/scripts/apply-owe-compat.sh "$PWD"
    ```
 
 3. Build the patched OWE plugin following its upstream [BUILD.md](https://github.com/waywallen/open-wallpaper-engine/blob/07621bc70b497b362753063d4afe518139806cc4/BUILD.md), then install that ZIP through Waywallen's **Plugins** page.
