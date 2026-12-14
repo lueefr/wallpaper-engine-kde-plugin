@@ -399,7 +399,8 @@ void WaywallenControl::searchWorkshop(const QString& query) {
     appendString(body, 1, m_sourceId);
     appendString(body, 2, query);
     // Empty sort_key asks the daemon to use the source's first declared sort.
-    appendInteger(body, 4, 0);
+    // Steam Workshop pagination starts at page 1.
+    appendInteger(body, 4, 1);
     sendRequest(51, body, QStringLiteral("remote_search"));
 }
 
