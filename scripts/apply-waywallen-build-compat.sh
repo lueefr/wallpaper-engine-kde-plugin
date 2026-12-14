@@ -74,6 +74,24 @@ if new_install not in source:
         raise SystemExit("O comando lito install mudou no upstream; revise antes de continuar.")
     source = source.replace(old_install, new_install, 1)
 
+# rstd-nostd declares these two Linux exception runtime libraries.
+# Pin packages with glibc-compatible builds for both native runner architectures.
+activate = 'conda activate "$ENV_PREFIX"\nset -u'
+abi_runtime = """conda activate "$ENV_PREFIX"
+set -u
+
+info "Installing standalone C++ exception ABI libraries"
+conda install -p "$ENV_PREFIX" --yes --override-channels \\
+    -c https://repo.anaconda.com/pkgs/main \\
+    -c conda-forge \\
+    "libcxxabi=20.1.8" "libunwind=1.8.3"
+[[ -e "$ENV_PREFIX/lib/libc++abi.so" ]] || fail "libc++abi linker library not found"
+[[ -e "$ENV_PREFIX/lib/libunwind.so" ]] || fail "libunwind linker library not found"
+"""
+if activate not in source:
+    raise SystemExit("Could not locate Conda activation in the Waywallen AppImage script.")
+source = source.replace(activate, abi_runtime.rstrip(), 1)
+
 path.write_text(source, encoding="utf-8")
 PY
 
@@ -83,6 +101,10 @@ grep -Fq 'libjpeg-turbo=3.2.1' "$build_script" \
     || fail "libjpeg-turbo não foi adicionado ao ambiente Conda"
 grep -Fq 'clangdev=22' "$build_script" \
     || fail "clangdev não foi adicionado ao ambiente Conda"
+grep -Fq 'libcxxabi=20.1.8' "$build_script" \
+    || fail "libcxxabi não foi adicionado ao ambiente Conda"
+grep -Fq 'libunwind=1.8.3' "$build_script" \
+    || fail "libunwind não foi adicionado ao ambiente Conda"
 grep -Fq 'tools.pkg-config.executable=' "$build_script" \
     || fail "o pkg-config nativo não foi configurado"
 grep -Fq 'tools.pkg-config.search-path=' "$build_script" \

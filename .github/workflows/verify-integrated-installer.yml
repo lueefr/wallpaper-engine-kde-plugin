@@ -123,7 +123,11 @@ jobs:
           grep -F 'waywallen.wallpaper_volume' open-wallpaper-engine/cli/scene/src/waywallen.cpp
           grep -F 'tools.pkg-config.executable=' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
           grep -F 'clangdev=22' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'libcxxabi=20.1.8' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'libunwind=1.8.3' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
           grep -F 'clangdev=22' waywallen/scripts/build_appimage.sh
+          grep -F 'libcxxabi=20.1.8' waywallen/scripts/build_appimage.sh
+          grep -F 'libunwind=1.8.3' waywallen/scripts/build_appimage.sh
           grep -F 'libjpeg-turbo=3.2.1' waywallen/scripts/build_appimage.sh
 
   display-integration:

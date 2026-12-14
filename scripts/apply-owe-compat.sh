@@ -76,6 +76,22 @@ for item in anchors:
         raise SystemExit(f"Unsupported Lito install command: {item}")
     source = source.replace(item, pkg_executable + chr(10) + item, 1)
 
+activate = 'conda activate "$ENV_PREFIX"\nset -u'
+abi_runtime = """conda activate "$ENV_PREFIX"
+set -u
+
+info "Installing standalone C++ exception ABI libraries"
+conda install -p "$ENV_PREFIX" --yes --override-channels \\
+    -c https://repo.anaconda.com/pkgs/main \\
+    -c conda-forge \\
+    "libcxxabi=20.1.8" "libunwind=1.8.3"
+[[ -e "$ENV_PREFIX/lib/libc++abi.so" ]] || fail "libc++abi linker library not found"
+[[ -e "$ENV_PREFIX/lib/libunwind.so" ]] || fail "libunwind linker library not found"
+"""
+if activate not in source:
+    raise SystemExit("Could not locate Conda activation in the OWE build script.")
+source = source.replace(activate, abi_runtime.rstrip(), 1)
+
 path.write_text(source, encoding="utf-8")
 PY
 
@@ -83,6 +99,17 @@ bash -n "$repo_dir/scripts/build_waywallen_plugin.sh"
 grep -Fq 'clangdev=22' "$repo_dir/scripts/build_waywallen_plugin.sh" \
     || {
         printf 'Could not add clangdev to the OWE Conda toolchain.\n' >&2
+        exit 1
+    }
+
+grep -Fq 'libcxxabi=20.1.8' "$repo_dir/scripts/build_waywallen_plugin.sh" \
+    || {
+        printf 'Could not add libcxxabi to the OWE Conda toolchain.\n' >&2
+        exit 1
+    }
+grep -Fq 'libunwind=1.8.3' "$repo_dir/scripts/build_waywallen_plugin.sh" \
+    || {
+        printf 'Could not add libunwind to the OWE Conda toolchain.\n' >&2
         exit 1
     }
 

@@ -87,7 +87,7 @@ A distribuição integrada resolve e registra os commits usados em cada release:
 
 Há uma correção temporária para Waywallen 0.7.0: o manifesto upstream solicita \`liimage 0.1.0\` com o recurso \`libjxl\`, que ainda não é declarado por essa versão publicada. O build remove apenas essa solicitação opcional. JPEG, PNG e WebP permanecem disponíveis; suporte da UI a JPEG XL fica pendente até a dependência upstream compatível existir.
 
-Os ambientes Conda do Waywallen e do OWE incluem `clangdev=22` para fornecer `ClangConfig.cmake`; o Waywallen também inclui `libjpeg-turbo=3.2.1` para fornecer `libjpeg.pc`. Ambos usam `/usr/bin/pkg-config` do runner com os metadados Conda e do bridge no caminho de busca, mantendo o compilador Clang 22 isolado.
+Os ambientes Conda do Waywallen e do OWE incluem `clangdev=22` para fornecer `ClangConfig.cmake`, além de `libcxxabi=20.1.8` e `libunwind=1.8.3` para os requisitos de exceção de `rstd-nostd`; o Waywallen também inclui `libjpeg-turbo=3.2.1` para fornecer `libjpeg.pc`. Ambos usam `/usr/bin/pkg-config` do runner com os metadados Conda e do bridge no caminho de busca, mantendo o compilador Clang 22 isolado.
 
 O workflow [build-integrated-bundle.yml](.github/workflows/build-integrated-bundle.yml) compila os três pacotes para x86_64 e aarch64, integra o painel Plasma, cria um manifesto SHA-256 e só publica a release \`integrated-nightly\` quando todas as etapas passam.
 
