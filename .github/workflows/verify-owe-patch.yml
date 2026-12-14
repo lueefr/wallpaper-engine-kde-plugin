@@ -36,12 +36,12 @@ jobs:
           path: .tmp/open-wallpaper-engine
           fetch-depth: 1
 
-      - name: Verify patch applies cleanly
-        env:
-          PATCH_FILE: ${{ github.workspace }}/patches/open-wallpaper-engine/0001-preserve-legacy-scene-controls.patch
+      - name: Verify compatibility and Workshop metadata patches apply cleanly
         run: |
-          git -C .tmp/open-wallpaper-engine apply --check "$PATCH_FILE"
-          git -C .tmp/open-wallpaper-engine apply "$PATCH_FILE"
+          git -C .tmp/open-wallpaper-engine apply --check "$GITHUB_WORKSPACE/patches/open-wallpaper-engine/0001-preserve-legacy-scene-controls.patch"
+          git -C .tmp/open-wallpaper-engine apply "$GITHUB_WORKSPACE/patches/open-wallpaper-engine/0001-preserve-legacy-scene-controls.patch"
+          git -C .tmp/open-wallpaper-engine apply --check "$GITHUB_WORKSPACE/patches/open-wallpaper-engine/0002-workshop-statistics.patch"
+          git -C .tmp/open-wallpaper-engine apply "$GITHUB_WORKSPACE/patches/open-wallpaper-engine/0002-workshop-statistics.patch"
           git -C .tmp/open-wallpaper-engine diff --check
 
       - name: Verify patched scene controls
@@ -51,3 +51,6 @@ jobs:
           grep -F 'kSceneFillModeKey' cli/scene/src/waywallen.cpp
           grep -F 'max = 1600' plugins/waywallen/wallpaper_engine/wallpaper.lua
           grep -F 'Scale and Crop' plugins/waywallen/wallpaper_engine/wallpaper.lua
+          grep -F 'Lifetime subscriptions' plugins/waywallen/wallpaper_engine/map.lua
+          grep -F 'Rating' plugins/waywallen/wallpaper_engine/map.lua
+          grep -F 'Views' plugins/waywallen/wallpaper_engine/map.lua
