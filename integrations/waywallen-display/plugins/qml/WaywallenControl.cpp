@@ -1,0 +1,747 @@
+#include "WaywallenControl.hpp"
+
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QUrl>
+#include <QWebSocketProtocol>
+#include <algorithm>
+#include <limits>
+
+namespace
+{
+constexpr quint16 kControlPort = 49273;
+
+QString text(const QByteArray& value) {
+    return QString::fromUtf8(value.constData(), value.size());
+}
+
+QString propertyText(const QJsonValue& value) {
+    if (value.isString()) return value.toString();
+    if (value.isBool()) return value.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+    if (value.isDouble()) return QString::number(value.toDouble(), 'g', 15);
+    if (value.isNull() || value.isUndefined()) return {};
+    return QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact));
+}
+
+QVariant parseOverride(const QString& type, const QString& value, const QVariant& fallback) {
+    if (type == QStringLiteral("bool")) {
+        if (value.compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0 || value == QStringLiteral("1"))
+            return true;
+        if (value.compare(QStringLiteral("false"), Qt::CaseInsensitive) == 0 || value == QStringLiteral("0"))
+            return false;
+        return fallback;
+    }
+    if (type == QStringLiteral("slider") || type == QStringLiteral("number") ||
+        type == QStringLiteral("integer") || type == QStringLiteral("u32") ||
+        type == QStringLiteral("i32")) {
+        bool ok = false;
+        const double number = value.toDouble(&ok);
+        return ok ? QVariant(number) : fallback;
+    }
+    return value;
+}
+} // namespace
+
+WaywallenControl::WaywallenControl(QObject* parent)
+    : QObject(parent) {
+    m_retryTimer.setSingleShot(true);
+    m_retryTimer.setInterval(1500);
+    connect(&m_retryTimer, &QTimer::timeout, this, &WaywallenControl::retryConnection);
+    connect(&m_socket, &QWebSocket::connected, this, &WaywallenControl::onConnected);
+    connect(&m_socket, &QWebSocket::disconnected, this, &WaywallenControl::onDisconnected);
+    connect(&m_socket, &QWebSocket::binaryMessageReceived,
+            this, &WaywallenControl::onBinaryMessage);
+    connect(&m_socket, &QWebSocket::errorOccurred,
+            this, &WaywallenControl::onSocketError);
+}
+
+bool WaywallenControl::readVarint(const uchar*& cursor, const uchar* end, quint64& value) {
+    value = 0;
+    for (int shift = 0; shift < 70; shift += 7) {
+        if (cursor >= end) return false;
+        const quint8 byte = *cursor++;
+        if (shift == 63 && (byte & 0xfe) != 0) return false;
+        value |= quint64(byte & 0x7f) << shift;
+        if ((byte & 0x80) == 0) return true;
+    }
+    return false;
+}
+
+bool WaywallenControl::decodeFields(const QByteArray& data, QVector<Field>& result) {
+    result.clear();
+    const auto* cursor = reinterpret_cast<const uchar*>(data.constData());
+    const auto* end = cursor + data.size();
+    while (cursor < end) {
+        quint64 key = 0;
+        if (!readVarint(cursor, end, key) || key == 0) return false;
+        Field field;
+        field.number = quint32(key >> 3);
+        field.wire = quint8(key & 0x07);
+        if (field.number == 0) return false;
+
+        switch (field.wire) {
+        case 0:
+            if (!readVarint(cursor, end, field.integer)) return false;
+            break;
+        case 1:
+            if (end - cursor < 8) return false;
+            cursor += 8;
+            break;
+        case 2: {
+            quint64 length = 0;
+            if (!readVarint(cursor, end, length) || length > quint64(end - cursor)) return false;
+            field.bytes = QByteArray(reinterpret_cast<const char*>(cursor), qsizetype(length));
+            cursor += length;
+            break;
+        }
+        case 5:
+            if (end - cursor < 4) return false;
+            cursor += 4;
+            break;
+        default:
+            return false;
+        }
+        result.push_back(std::move(field));
+    }
+    return true;
+}
+
+void WaywallenControl::appendVarint(QByteArray& output, quint64 value) {
+    while (value >= 0x80) {
+        output.append(char((value & 0x7f) | 0x80));
+        value >>= 7;
+    }
+    output.append(char(value));
+}
+
+void WaywallenControl::appendKey(QByteArray& output, quint32 number, quint8 wire) {
+    appendVarint(output, (quint64(number) << 3) | wire);
+}
+
+void WaywallenControl::appendInteger(QByteArray& output, quint32 number, quint64 value) {
+    appendKey(output, number, 0);
+    appendVarint(output, value);
+}
+
+void WaywallenControl::appendString(QByteArray& output, quint32 number, const QString& value) {
+    appendBytes(output, number, value.toUtf8());
+}
+
+void WaywallenControl::appendBytes(QByteArray& output, quint32 number, const QByteArray& value) {
+    appendKey(output, number, 2);
+    appendVarint(output, quint64(value.size()));
+    output.append(value);
+}
+
+const WaywallenControl::Field* WaywallenControl::findField(
+    const QVector<Field>& fields, quint32 number) {
+    for (const auto& field : fields) {
+        if (field.number == number) return &field;
+    }
+    return nullptr;
+}
+
+QString WaywallenControl::stringField(const QVector<Field>& fields, quint32 number) {
+    const auto* field = findField(fields, number);
+    return field && field->wire == 2 ? text(field->bytes) : QString();
+}
+
+quint64 WaywallenControl::integerField(
+    const QVector<Field>& fields, quint32 number, quint64 fallback) {
+    const auto* field = findField(fields, number);
+    return field && field->wire == 0 ? field->integer : fallback;
+}
+
+QString WaywallenControl::imageUrl(const QString& value) {
+    if (value.isEmpty()) return {};
+    const QUrl url(value);
+    if (url.isValid() && !url.scheme().isEmpty()) return value;
+    const QFileInfo info(value);
+    return info.exists() ? QUrl::fromLocalFile(info.absoluteFilePath()).toString() : value;
+}
+
+QVariant WaywallenControl::parsePropertyValue(const QString& type, const QVariant& value) {
+    if (type == QStringLiteral("bool")) {
+        if (value.metaType().id() == QMetaType::Bool) return value;
+        const auto string = value.toString();
+        return string.compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0 ||
+               string == QStringLiteral("1");
+    }
+    if (type == QStringLiteral("slider") || type == QStringLiteral("number") ||
+        type == QStringLiteral("integer") || type == QStringLiteral("u32") ||
+        type == QStringLiteral("i32")) {
+        bool ok = false;
+        const double number = value.toDouble(&ok);
+        return ok ? QVariant(number) : QVariant(0.0);
+    }
+    return value;
+}
+
+QVariantMap WaywallenControl::wallpaperFromFields(const QVector<Field>& fields) {
+    QVariantMap result;
+    const QString id = stringField(fields, 1);
+    const QString preview = stringField(fields, 5);
+    result.insert(QStringLiteral("id"), id);
+    result.insert(QStringLiteral("name"), stringField(fields, 2));
+    result.insert(QStringLiteral("type"), stringField(fields, 3));
+    result.insert(QStringLiteral("resource"), stringField(fields, 4));
+    result.insert(QStringLiteral("preview"), imageUrl(preview));
+    result.insert(QStringLiteral("size"), qlonglong(integerField(fields, 7)));
+    result.insert(QStringLiteral("width"), quint32(integerField(fields, 8)));
+    result.insert(QStringLiteral("height"), quint32(integerField(fields, 9)));
+    result.insert(QStringLiteral("rating"), stringField(fields, 10));
+    result.insert(QStringLiteral("description"), stringField(fields, 14));
+    result.insert(QStringLiteral("externalId"), stringField(fields, 15));
+
+    QVariantList tags;
+    for (const auto& field : fields) {
+        if (field.number == 11 && field.wire == 2) tags.push_back(text(field.bytes));
+    }
+    result.insert(QStringLiteral("tags"), tags);
+    return result;
+}
+
+void WaywallenControl::setConnected(bool value) {
+    if (m_connected == value) return;
+    m_connected = value;
+    emit connectedChanged();
+}
+
+void WaywallenControl::setError(const QString& value) {
+    if (m_error == value) return;
+    m_error = value;
+    emit errorChanged();
+}
+
+void WaywallenControl::updateBusy() {
+    emit busyChanged();
+}
+
+void WaywallenControl::connectToDaemon() {
+    if (m_connected || m_socket.state() == QAbstractSocket::ConnectingState ||
+        m_socket.state() == QAbstractSocket::ConnectedState) {
+        return;
+    }
+    m_retryTimer.stop();
+    setError({});
+    const QUrl endpoint(QStringLiteral("ws://127.0.0.1:%1/").arg(kControlPort));
+    m_socket.open(endpoint);
+}
+
+void WaywallenControl::retryConnection() {
+    if (!m_connected) connectToDaemon();
+}
+
+void WaywallenControl::onConnected() {
+    m_retryTimer.stop();
+    setConnected(true);
+    setError({});
+    m_started = true;
+    refresh();
+}
+
+void WaywallenControl::onDisconnected() {
+    setConnected(false);
+    m_pending.clear();
+    updateBusy();
+    if (m_started) m_retryTimer.start();
+}
+
+void WaywallenControl::onSocketError(QAbstractSocket::SocketError) {
+    if (!m_connected) {
+        setError(m_socket.errorString());
+        if (m_started && !m_retryTimer.isActive()) m_retryTimer.start();
+    } else {
+        setError(m_socket.errorString());
+    }
+}
+
+void WaywallenControl::sendRequest(
+    quint32 payloadTag, const QByteArray& payload, const QString& operation) {
+    if (!m_connected || m_socket.state() != QAbstractSocket::ConnectedState) {
+        setError(tr("The Waywallen background service is not connected."));
+        connectToDaemon();
+        return;
+    }
+
+    const bool wasBusy = busy();
+    const quint64 requestId = m_nextRequestId++;
+    QByteArray request;
+    appendInteger(request, 1, requestId);
+    appendBytes(request, payloadTag, payload);
+    QByteArray frame;
+    appendBytes(frame, 1, request);
+    m_pending.insert(requestId, operation);
+    if (!wasBusy) updateBusy();
+
+    if (m_socket.sendBinaryMessage(frame) < 0) {
+        m_pending.remove(requestId);
+        updateBusy();
+        setError(m_socket.errorString());
+    }
+}
+
+void WaywallenControl::refresh() {
+    if (!m_connected) {
+        connectToDaemon();
+        return;
+    }
+    setError({});
+    sendRequest(23, {}, QStringLiteral("display_list"));
+    sendRequest(26, {}, QStringLiteral("library_list"));
+    sendRequest(19, {}, QStringLiteral("wallpaper_list"));
+    sendRequest(50, QByteArray::fromHex("0801"), QStringLiteral("remote_availability"));
+}
+
+void WaywallenControl::refreshWallpapers() {
+    if (!m_connected) {
+        connectToDaemon();
+        return;
+    }
+    sendRequest(19, {}, QStringLiteral("wallpaper_list"));
+}
+
+void WaywallenControl::scanLibraries() {
+    if (!m_connected) {
+        connectToDaemon();
+        return;
+    }
+    sendRequest(20, {}, QStringLiteral("wallpaper_scan"));
+}
+
+void WaywallenControl::refreshAfterScan() {
+    QTimer::singleShot(1600, this, [this]() {
+        refreshWallpapers();
+        sendRequest(23, {}, QStringLiteral("display_list"));
+    });
+}
+
+void WaywallenControl::loadWallpaper(const QString& wallpaperId) {
+    if (wallpaperId.isEmpty()) return;
+    m_selectedWallpaperId = wallpaperId;
+    QByteArray body;
+    appendString(body, 1, wallpaperId);
+    sendRequest(42, body, QStringLiteral("wallpaper_get"));
+}
+
+void WaywallenControl::selectWallpaper(const QString& wallpaperId) {
+    for (auto& item : m_wallpapers) {
+        auto map = item.toMap();
+        if (map.value(QStringLiteral("id")).toString() == wallpaperId) {
+            map.insert(QStringLiteral("selected"), true);
+            item = map;
+        } else {
+            map.insert(QStringLiteral("selected"), false);
+            item = map;
+        }
+    }
+    emit wallpapersChanged();
+}
+
+void WaywallenControl::applyWallpaper(
+    const QString& wallpaperId, const QVariantList& displayIds) {
+    if (wallpaperId.isEmpty()) return;
+    QByteArray body;
+    appendString(body, 1, wallpaperId);
+
+    // An empty target list intentionally means all active displays/canvases.
+    for (const auto& value : displayIds) {
+        bool ok = false;
+        const quint64 displayId = value.toULongLong(&ok);
+        if (!ok || displayId == 0) continue;
+        QByteArray target;
+        appendInteger(target, 1, displayId);
+        appendBytes(body, 5, target);
+    }
+    sendRequest(22, body, QStringLiteral("wallpaper_apply"));
+}
+
+void WaywallenControl::setWallpaperProperty(
+    const QString& wallpaperId, const QString& key, const QVariant& value) {
+    if (wallpaperId.isEmpty() || key.isEmpty()) return;
+    QByteArray body;
+    appendString(body, 1, wallpaperId);
+    appendString(body, 2, key);
+    QString wireValue;
+    if (value.metaType().id() == QMetaType::Bool)
+        wireValue = value.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+    else if (value.canConvert<double>())
+        wireValue = QString::number(value.toDouble(), 'g', 15);
+    else
+        wireValue = value.toString();
+    appendString(body, 3, wireValue);
+    sendRequest(43, body, QStringLiteral("wallpaper_property_set:") + wallpaperId);
+}
+
+void WaywallenControl::resetWallpaperProperty(
+    const QString& wallpaperId, const QString& key) {
+    if (wallpaperId.isEmpty() || key.isEmpty()) return;
+    QByteArray body;
+    appendString(body, 1, wallpaperId);
+    appendString(body, 2, key);
+    appendInteger(body, 4, 1);
+    sendRequest(43, body, QStringLiteral("wallpaper_property_set:") + wallpaperId);
+}
+
+void WaywallenControl::searchWorkshop(const QString& query) {
+    if (!m_connected) {
+        connectToDaemon();
+        return;
+    }
+    if (m_sourceId.isEmpty()) {
+        setError(tr("The Wallpaper Engine Workshop source is not available."));
+        return;
+    }
+    QByteArray body;
+    appendString(body, 1, m_sourceId);
+    appendString(body, 2, query);
+    appendString(body, 3, QStringLiteral("trend_week"));
+    appendInteger(body, 4, 0);
+    sendRequest(51, body, QStringLiteral("remote_search"));
+}
+
+void WaywallenControl::subscribeWorkshopItem(const QString& itemId, bool subscribed) {
+    if (itemId.isEmpty() || m_sourceId.isEmpty()) return;
+    QByteArray body;
+    appendString(body, 1, m_sourceId);
+    appendString(body, 2, itemId);
+    appendInteger(body, 3, subscribed ? 1 : 0);
+    sendRequest(71, body, QStringLiteral("subscription_set"));
+}
+
+void WaywallenControl::beginSteamLogin() {
+    if (m_pluginId.isEmpty()) {
+        setError(tr("The Open Wallpaper Engine source was not found."));
+        return;
+    }
+    QByteArray body;
+    appendString(body, 1, m_pluginId);
+    appendString(body, 2, QStringLiteral("steam_sign_in"));
+    sendRequest(69, body, QStringLiteral("plugin_action"));
+    m_loginStatus = tr("Waiting for Steam QR code…");
+    emit loginStatusChanged();
+}
+
+void WaywallenControl::signOutSteam() {
+    if (m_pluginId.isEmpty()) return;
+    QByteArray body;
+    appendString(body, 1, m_pluginId);
+    appendString(body, 2, QStringLiteral("steam_sign_out"));
+    sendRequest(69, body, QStringLiteral("plugin_action"));
+}
+
+void WaywallenControl::cancelSteamLogin() {
+    if (m_loginSessionId.isEmpty()) return;
+    QByteArray body;
+    appendString(body, 1, m_loginSessionId);
+    sendRequest(72, body, QStringLiteral("qr_login_cancel"));
+    m_loginSessionId.clear();
+    m_qrImage.clear();
+    m_loginStatus = tr("Login cancelled.");
+    emit qrImageChanged();
+    emit loginStatusChanged();
+}
+
+void WaywallenControl::onBinaryMessage(const QByteArray& message) {
+    QVector<Field> frame;
+    if (!decodeFields(message, frame)) {
+        setError(tr("Received an invalid control frame from Waywallen."));
+        return;
+    }
+    if (const auto* response = findField(frame, 1); response && response->wire == 2) {
+        handleResponse(response->bytes);
+        return;
+    }
+    if (const auto* event = findField(frame, 2); event && event->wire == 2) {
+        handleEvent(event->bytes);
+    }
+}
+
+void WaywallenControl::handleResponse(const QByteArray& payload) {
+    QVector<Field> response;
+    if (!decodeFields(payload, response)) {
+        setError(tr("Received an invalid response from Waywallen."));
+        return;
+    }
+    const quint64 requestId = integerField(response, 1);
+    const QString operation = m_pending.take(requestId);
+    updateBusy();
+    if (operation.isEmpty()) return;
+
+    const quint64 status = integerField(response, 2);
+    const quint64 errorCode = integerField(response, 4);
+    if (status != 1 || errorCode != 0) {
+        const QString message = stringField(response, 3);
+        setError(message.isEmpty() ? tr("Waywallen rejected a control request (%1).").arg(errorCode)
+                                  : message);
+        if (operation.startsWith(QStringLiteral("wallpaper_property_set:"))) {
+            loadWallpaper(operation.section(QLatin1Char(':'), 1));
+        }
+        return;
+    }
+
+    if (operation == QStringLiteral("display_list")) {
+        const auto* result = findField(response, 23);
+        if (result && result->wire == 2) handleDisplayList(result->bytes);
+    } else if (operation == QStringLiteral("library_list")) {
+        const auto* result = findField(response, 26);
+        if (result && result->wire == 2) handleLibraryList(result->bytes);
+    } else if (operation == QStringLiteral("library_auto_detect")) {
+        const auto* result = findField(response, 29);
+        if (result && result->wire == 2) handleLibraryAutoDetect(result->bytes);
+    } else if (operation == QStringLiteral("wallpaper_list")) {
+        const auto* result = findField(response, 19);
+        if (result && result->wire == 2) handleWallpaperList(result->bytes);
+    } else if (operation == QStringLiteral("wallpaper_get")) {
+        const auto* result = findField(response, 42);
+        if (result && result->wire == 2) handleWallpaperGet(result->bytes);
+    } else if (operation == QStringLiteral("wallpaper_scan")) {
+        refreshAfterScan();
+    } else if (operation.startsWith(QStringLiteral("wallpaper_property_set:"))) {
+        loadWallpaper(operation.section(QLatin1Char(':'), 1));
+    } else if (operation == QStringLiteral("remote_availability")) {
+        const auto* result = findField(response, 50);
+        if (result && result->wire == 2) handleRemoteAvailability(result->bytes);
+    } else if (operation == QStringLiteral("remote_search")) {
+        const auto* result = findField(response, 51);
+        if (result && result->wire == 2) handleRemoteSearch(result->bytes);
+    } else if (operation == QStringLiteral("plugin_action")) {
+        const auto* result = findField(response, 69);
+        if (result && result->wire == 2) {
+            QVector<Field> action;
+            if (decodeFields(result->bytes, action)) {
+                if (integerField(action, 1) == 0) {
+                    setError(stringField(action, 2));
+                } else {
+                    m_loginSessionId = stringField(action, 3);
+                    m_loginStatus = tr("Scan the QR code with Steam to finish signing in.");
+                    emit loginStatusChanged();
+                }
+            }
+        }
+    } else if (operation == QStringLiteral("subscription_set")) {
+        const auto* result = findField(response, 71);
+        if (result && result->wire == 2) {
+            QVector<Field> subscription;
+            if (decodeFields(result->bytes, subscription) && integerField(subscription, 1) == 0)
+                setError(stringField(subscription, 2));
+            else
+                setError({});
+        }
+    } else if (operation == QStringLiteral("wallpaper_apply")) {
+        setError({});
+        refreshWallpapers();
+    } else if (operation == QStringLiteral("qr_login_cancel")) {
+        setError({});
+    }
+}
+
+void WaywallenControl::handleEvent(const QByteArray& payload) {
+    QVector<Field> event;
+    if (!decodeFields(payload, event)) return;
+    const auto* login = findField(event, 23);
+    if (login && login->wire == 2) handleQrLoginProgress(login->bytes);
+}
+
+void WaywallenControl::handleWallpaperList(const QByteArray& payload) {
+    QVector<Field> result;
+    if (!decodeFields(payload, result)) return;
+    QVariantList items;
+    for (const auto& field : result) {
+        if (field.number != 1 || field.wire != 2) continue;
+        QVector<Field> entry;
+        if (!decodeFields(field.bytes, entry)) continue;
+        auto item = wallpaperFromFields(entry);
+        item.insert(QStringLiteral("selected"),
+                    item.value(QStringLiteral("id")).toString() == m_selectedWallpaperId);
+        items.push_back(item);
+    }
+    std::sort(items.begin(), items.end(), [](const QVariant& left, const QVariant& right) {
+        return left.toMap().value(QStringLiteral("name")).toString().compare(
+            right.toMap().value(QStringLiteral("name")).toString(), Qt::CaseInsensitive) < 0;
+    });
+    m_wallpapers = items;
+    emit wallpapersChanged();
+}
+
+void WaywallenControl::handleWallpaperGet(const QByteArray& payload) {
+    QVector<Field> result;
+    if (!decodeFields(payload, result)) return;
+    const auto* entryField = findField(result, 1);
+    if (!entryField || entryField->wire != 2) return;
+    QVector<Field> entry;
+    if (!decodeFields(entryField->bytes, entry)) return;
+    QVariantMap selected = wallpaperFromFields(entry);
+
+    const QString schemaText = stringField(entry, 12);
+    const QString overridesText = stringField(entry, 13);
+    const QJsonDocument schemaDocument = QJsonDocument::fromJson(schemaText.toUtf8());
+    const QJsonDocument overrideDocument = QJsonDocument::fromJson(overridesText.toUtf8());
+    const QJsonObject schema = schemaDocument.object();
+    const QJsonObject overrides = overrideDocument.object();
+    QVariantList properties;
+
+    for (auto it = schema.begin(); it != schema.end(); ++it) {
+        if (!it.value().isObject()) continue;
+        const QJsonObject definition = it.value().toObject();
+        const QString type = definition.value(QStringLiteral("type")).toString();
+        if (type.isEmpty() || type == QStringLiteral("text") || type == QStringLiteral("group"))
+            continue;
+
+        QVariant defaultValue = definition.value(QStringLiteral("value")).toVariant();
+        QVariant value = defaultValue;
+        if (overrides.contains(it.key()))
+            value = parseOverride(type, propertyText(overrides.value(it.key())), defaultValue);
+
+        QVariantMap property;
+        property.insert(QStringLiteral("key"), it.key());
+        property.insert(QStringLiteral("text"), definition.value(QStringLiteral("text")).toString(it.key()));
+        property.insert(QStringLiteral("type"), type);
+        property.insert(QStringLiteral("value"), parsePropertyValue(type, value));
+        property.insert(QStringLiteral("defaultValue"), parsePropertyValue(type, defaultValue));
+        property.insert(QStringLiteral("min"), definition.value(QStringLiteral("min")).toVariant());
+        property.insert(QStringLiteral("max"), definition.value(QStringLiteral("max")).toVariant());
+        property.insert(QStringLiteral("step"), definition.value(QStringLiteral("step")).toVariant());
+        property.insert(QStringLiteral("suffix"), definition.value(QStringLiteral("suffix")).toString());
+        property.insert(QStringLiteral("choices"), definition.value(QStringLiteral("choices")).toVariant());
+        property.insert(QStringLiteral("order"), definition.value(QStringLiteral("order")).toInt());
+        properties.push_back(property);
+    }
+    std::sort(properties.begin(), properties.end(), [](const QVariant& left, const QVariant& right) {
+        return left.toMap().value(QStringLiteral("order")).toInt() <
+               right.toMap().value(QStringLiteral("order")).toInt();
+    });
+    selected.insert(QStringLiteral("properties"), properties);
+    selected.insert(QStringLiteral("schemaAvailable"), !schema.isEmpty());
+    m_selectedWallpaper = selected;
+    selectWallpaper(m_selectedWallpaperId);
+    emit selectedWallpaperChanged();
+}
+
+void WaywallenControl::handleDisplayList(const QByteArray& payload) {
+    QVector<Field> result;
+    if (!decodeFields(payload, result)) return;
+    QVariantList displays;
+    for (const auto& field : result) {
+        if (field.number != 1 || field.wire != 2) continue;
+        QVector<Field> display;
+        if (!decodeFields(field.bytes, display)) continue;
+        QVariantMap item;
+        item.insert(QStringLiteral("id"), QVariant::fromValue<qulonglong>(integerField(display, 1)));
+        item.insert(QStringLiteral("name"), stringField(display, 2));
+        item.insert(QStringLiteral("width"), quint32(integerField(display, 3)));
+        item.insert(QStringLiteral("height"), quint32(integerField(display, 4)));
+        item.insert(QStringLiteral("selectable"), integerField(display, 20) != 0);
+        item.insert(QStringLiteral("role"), quint32(integerField(display, 25)));
+        item.insert(QStringLiteral("canvasId"), stringField(display, 17));
+        displays.push_back(item);
+    }
+    m_displays = displays;
+    emit displaysChanged();
+}
+
+void WaywallenControl::handleLibraryList(const QByteArray& payload) {
+    QVector<Field> result;
+    if (!decodeFields(payload, result)) return;
+    QVariantList libraries;
+    for (const auto& field : result) {
+        if (field.number != 1 || field.wire != 2) continue;
+        QVector<Field> library;
+        if (!decodeFields(field.bytes, library)) continue;
+        QVariantMap item;
+        item.insert(QStringLiteral("id"), qlonglong(integerField(library, 1)));
+        item.insert(QStringLiteral("path"), stringField(library, 2));
+        item.insert(QStringLiteral("source"), stringField(library, 3));
+        item.insert(QStringLiteral("name"), stringField(library, 4));
+        libraries.push_back(item);
+    }
+    m_libraries = libraries;
+    emit librariesChanged();
+
+    if (m_libraries.isEmpty() && !m_autoDetectRequested) {
+        m_autoDetectRequested = true;
+        sendRequest(29, {}, QStringLiteral("library_auto_detect"));
+    } else if (!m_scanRequested) {
+        m_scanRequested = true;
+        scanLibraries();
+    }
+}
+
+void WaywallenControl::handleLibraryAutoDetect(const QByteArray& payload) {
+    Q_UNUSED(payload);
+    sendRequest(26, {}, QStringLiteral("library_list"));
+    if (!m_scanRequested) {
+        m_scanRequested = true;
+        scanLibraries();
+    }
+}
+
+void WaywallenControl::handleRemoteAvailability(const QByteArray& payload) {
+    QVector<Field> result;
+    if (!decodeFields(payload, result)) return;
+    for (const auto& field : result) {
+        if (field.number != 1 || field.wire != 2) continue;
+        QVector<Field> source;
+        if (!decodeFields(field.bytes, source)) continue;
+        const QString id = stringField(source, 1);
+        const QString name = stringField(source, 2);
+        if (id == QStringLiteral("wallpaper_engine") ||
+            name.compare(QStringLiteral("Workshop"), Qt::CaseInsensitive) == 0) {
+            if (!id.isEmpty()) m_sourceId = id;
+            const QString pluginId = stringField(source, 7);
+            if (!pluginId.isEmpty()) m_pluginId = pluginId;
+        }
+    }
+}
+
+void WaywallenControl::handleRemoteSearch(const QByteArray& payload) {
+    QVector<Field> result;
+    if (!decodeFields(payload, result)) return;
+    const QString error = stringField(result, 3);
+    if (!error.isEmpty()) {
+        setError(error);
+        return;
+    }
+    QVariantList items;
+    for (const auto& field : result) {
+        if (field.number != 1 || field.wire != 2) continue;
+        QVector<Field> item;
+        if (!decodeFields(field.bytes, item)) continue;
+        QVariantMap value;
+        value.insert(QStringLiteral("id"), stringField(item, 1));
+        value.insert(QStringLiteral("title"), stringField(item, 2));
+        value.insert(QStringLiteral("preview"), stringField(item, 3));
+        value.insert(QStringLiteral("author"), stringField(item, 4));
+        value.insert(QStringLiteral("downloaded"), integerField(item, 5) != 0);
+        value.insert(QStringLiteral("sourceId"), stringField(item, 6));
+        value.insert(QStringLiteral("type"), stringField(item, 7));
+        items.push_back(value);
+    }
+    m_workshopItems = items;
+    emit workshopItemsChanged();
+    setError({});
+}
+
+void WaywallenControl::handleQrLoginProgress(const QByteArray& payload) {
+    QVector<Field> progress;
+    if (!decodeFields(payload, progress)) return;
+    const QString sessionId = stringField(progress, 1);
+    if (!sessionId.isEmpty()) m_loginSessionId = sessionId;
+    const QString image = stringField(progress, 5);
+    if (image != m_qrImage) {
+        m_qrImage = image;
+        emit qrImageChanged();
+    }
+    const QString error = stringField(progress, 7);
+    if (!error.isEmpty()) {
+        m_loginStatus = error;
+    } else {
+        const QString title = stringField(progress, 8);
+        const QString instruction = stringField(progress, 9);
+        m_loginStatus = !instruction.isEmpty() ? instruction :
+                        (!title.isEmpty() ? title : tr("Finish signing in to Steam."));
+    }
+    emit loginStatusChanged();
+}
