@@ -56,8 +56,11 @@ fi
 find_qt_websockets() {
     local lib_dir
     local matches
+    local search_paths="${QT6_LIBRARY_PATHS:-/usr/lib:/usr/lib64:/lib:/lib64:/usr/local/lib}"
+    local -a library_dirs=()
+    IFS=: read -r -a library_dirs <<< "$search_paths"
     shopt -s nullglob
-    for lib_dir in /usr/lib /usr/lib64 /lib /lib64 /usr/local/lib; do
+    for lib_dir in "${library_dirs[@]}"; do
         [[ -d "$lib_dir" ]] || continue
         matches=("$lib_dir"/libQt6WebSockets.so.6*)
         if (("${#matches[@]}")); then
