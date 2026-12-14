@@ -30,7 +30,7 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 patch_file="$script_dir/../patches/open-wallpaper-engine/0001-preserve-legacy-scene-controls.patch"
 
 if [[ ! -f "$patch_file" ]]; then
-    printf 'Compatibility patch not found: %s\\n' "$patch_file" >&2
+    printf 'Compatibility patch not found: %s\n' "$patch_file" >&2
     exit 1
 fi
 
