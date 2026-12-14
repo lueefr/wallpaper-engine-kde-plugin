@@ -542,10 +542,22 @@ jobs:
           set -euo pipefail
           package="$(find build -maxdepth 1 -type f -name 'waywallen-kde-*.zip' -print -quit)"
           test -n "$package"
-          unzip -Z1 "$package" | grep -q 'com.github.catsout.wallpaperEngineKde/contents/ui/config.qml'
-          unzip -Z1 "$package" | grep -q 'com.github.catsout.wallpaperEngineKde/contents/ui/Plugin/WaywallenDisplayEmbed/libwaywallen-display-qml.so'
-          unzip -p "$package" com.github.catsout.wallpaperEngineKde/contents/ui/config.qml | grep -q 'WW.WaywallenControl'
-          unzip -p "$package" com.github.catsout.wallpaperEngineKde/contents/ui/config.qml | grep -q 'Workshop'
+
+          ui_root="com.github.catsout.wallpaperEngineKde/contents/ui"
+          entries="$(unzip -Z1 "$package")"
+          config="$(unzip -p "$package" "$ui_root/config.qml")"
+          content="$(unzip -p "$package" "$ui_root/WaywallenConfigurationContent.qml")"
+          module="$(unzip -p "$package" "$ui_root/Plugin/WaywallenDisplayEmbed/qmldir")"
+
+          grep -Fxq "$ui_root/config.qml" <<< "$entries"
+          grep -Fxq "$ui_root/WaywallenConfigurationContent.qml" <<< "$entries"
+          grep -Fxq "$ui_root/Plugin/WaywallenDisplayEmbed/libwaywallen-display-qml.so" <<< "$entries"
+          grep -Fq 'sourceComponent: root.contentComponent' <<< "$config"
+          grep -Fq 'property string loadError' <<< "$config"
+          grep -Fq 'root.reportLoadError(root.contentComponent.errorString())' <<< "$config"
+          grep -Fq 'WW.WaywallenControl' <<< "$content"
+          grep -Fq 'QQC2.TabButton { text: "Workshop" }' <<< "$content"
+          grep -Fq 'module Waywallen.DisplayEmbed' <<< "$module"
 
       - name: Upload integrated KDE package
         uses: actions/upload-artifact@v4
