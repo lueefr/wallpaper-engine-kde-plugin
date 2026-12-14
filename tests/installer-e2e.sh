@@ -167,6 +167,7 @@ import hashlib
 import json
 import os
 import pathlib
+import stat
 import zipfile
 
 root = pathlib.Path(os.environ["TEST_FIXTURE_ROOT"])

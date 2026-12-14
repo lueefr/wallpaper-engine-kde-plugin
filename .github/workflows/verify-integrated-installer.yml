@@ -243,6 +243,6 @@ jobs:
           grep -F 'Workshop' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'property.insert(QStringLiteral("options")' waywallen-display/plugins/qml/WaywallenControl.cpp
           grep -F 'valueRole: hasOptions ? "value" : ""' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
-          grep -F 'hasOptions ? String(currentValue) : currentText' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'hasOptions ? String(currentValue) : currentText' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'plugin["Id"] = package_id' distribution/scripts/apply-waywallen-display-integration.sh
           grep -F 'com.github.catsout.wallpaperEngineKde' waywallen-display/extensions/kde/package/metadata.json
