@@ -92,6 +92,14 @@ if activate not in source:
     raise SystemExit("Could not locate Conda activation in the OWE build script.")
 source = source.replace(activate, abi_runtime.rstrip(), 1)
 
+# The `nodefaults` sentinel belongs in environment.yml, not in .condarc's
+# channels list. Writing it into .condarc makes Conda request a literal
+# https://conda.anaconda.org/nodefaults channel during environment updates.
+nodefaults_channel = "        printf '  - nodefaults\\n'\\n"
+if source.count(nodefaults_channel) != 1:
+    raise SystemExit("Could not locate the invalid nodefaults entry in the Conda configuration writer.")
+source = source.replace(nodefaults_channel, "", 1)
+
 path.write_text(source, encoding="utf-8")
 PY
 

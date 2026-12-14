@@ -214,6 +214,8 @@ jobs:
           grep -F 'clangdev=22' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
           grep -F 'libcxxabi=20.1.8' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
           grep -F 'libunwind=1.8.3' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          ! grep -F "printf '  - nodefaults" open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F '  - nodefaults' open-wallpaper-engine/environment.yml
           grep -F 'LITO_VERSION: v0.8.17' distribution/.github/workflows/build-integrated-bundle.yml
           grep -F '7ae40f7eb78a67a7775d5bb2dafe24cae540caed6b2649e9b8d6e4a6105af478' distribution/.github/workflows/build-integrated-bundle.yml
           grep -F 'c5e8100791258a904c81750dd0d666c7af6413ab74da1f84f7955c4fdf680be4' distribution/.github/workflows/build-integrated-bundle.yml
