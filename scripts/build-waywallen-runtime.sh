@@ -21,9 +21,6 @@ done
 pkg-config --exists libpulse || fail "libpulse-dev é necessário para compilar o adaptador de áudio"
 pkg-config --exists egl glesv2 vulkan || fail "headers pkg-config de EGL, GLESv2 e Vulkan são necessários"
 
-printf '\n==> Aplicando fallback de importação DRM PRIME para frames VA-API\n'
-bash "$(dirname -- "${BASH_SOURCE[0]}")/apply-waywallen-video-fallback.sh" "$waywallen_dir"
-
 printf '\n==> Compilando somente o daemon Rust, sem waywallen-ui/Vui\n'
 cargo build --manifest-path "$waywallen_dir/Cargo.toml" --locked --release --bin waywallen
 printf '\n==> Compilando os backends nativos de display\n'

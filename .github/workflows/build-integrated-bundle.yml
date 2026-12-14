@@ -311,7 +311,7 @@ jobs:
       - name: Compute immutable OWE cache key
         id: owe-cache-key
         env:
-          CACHE_KEY: owe-plugin-build-v2-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.owe_sha }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ hashFiles('distribution/.github/workflows/build-integrated-bundle.yml', 'distribution/scripts/apply-owe-compat.sh', 'distribution/scripts/package-owe-runtime.sh', 'distribution/patches/open-wallpaper-engine/**') }}
+          CACHE_KEY: owe-plugin-build-v3-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.owe_sha }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ hashFiles('distribution/.github/workflows/build-integrated-bundle.yml', 'distribution/scripts/apply-owe-compat.sh', 'distribution/scripts/apply-waywallen-video-fallback.sh', 'distribution/scripts/package-owe-runtime.sh', 'distribution/patches/open-wallpaper-engine/**') }}
         run: printf 'key=%s\n' "$CACHE_KEY" >> "$GITHUB_OUTPUT"
       - name: Restore OWE build and artifact cache
         id: owe-cache
@@ -335,7 +335,7 @@ jobs:
             ~/.cargo/git
           key: ${{ steps.owe-cache-key.outputs.key }}
           restore-keys: |
-            owe-plugin-build-v2-${{ runner.os }}-${{ matrix.arch }}-
+            owe-plugin-build-v3-${{ runner.os }}-${{ matrix.arch }}-
             owe-plugin-build-v1-${{ runner.os }}-${{ matrix.arch }}-
             owe-plugin-${{ runner.os }}-${{ matrix.arch }}-
 
@@ -386,6 +386,14 @@ jobs:
         run: |
           bash distribution/scripts/apply-owe-compat.sh "$GITHUB_WORKSPACE/open-wallpaper-engine"
           git -C open-wallpaper-engine diff --check
+
+
+      - name: Apply VA-API DRM PRIME fallback to the video renderer
+        if: steps.owe-cache.outputs.cache-hit != 'true'
+        run: |
+          bash distribution/scripts/apply-waywallen-video-fallback.sh "$GITHUB_WORKSPACE/waywallen-src"
+          grep -F 'result.status = 3;' waywallen-src/plugins/org.waywallen.video/src/entry.cpp
+          git -C waywallen-src diff --check
 
       - name: Build OWE against the matching Waywallen bridge
         if: steps.owe-cache.outputs.cache-hit != 'true'
