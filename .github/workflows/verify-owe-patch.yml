@@ -34,11 +34,11 @@ jobs:
           fetch-depth: 1
 
       - name: Verify patch applies cleanly
+        env:
+          PATCH_FILE: ${{ github.workspace }}/patches/open-wallpaper-engine/0001-preserve-legacy-scene-controls.patch
         run: |
-          git -C .tmp/open-wallpaper-engine apply --check \
-            patches/open-wallpaper-engine/0001-preserve-legacy-scene-controls.patch
-          git -C .tmp/open-wallpaper-engine apply \
-            patches/open-wallpaper-engine/0001-preserve-legacy-scene-controls.patch
+          git -C .tmp/open-wallpaper-engine apply --check "$PATCH_FILE"
+          git -C .tmp/open-wallpaper-engine apply "$PATCH_FILE"
           git -C .tmp/open-wallpaper-engine diff --check
 
       - name: Verify patched scene controls
