@@ -80,7 +80,7 @@ for path in (
     )
     if path_count == 0:
         raise SystemExit(f"No KDE package paths found to migrate in {path}")
-    if path.name == "CMakeLists.txt":
+    if path == display / "CMakeLists.txt":
         content, root_count = content.replace(
             "DESTINATION org.waywallen.kde",
             f"DESTINATION {package_id}",
