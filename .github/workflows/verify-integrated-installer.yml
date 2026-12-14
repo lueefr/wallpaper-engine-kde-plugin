@@ -63,6 +63,7 @@ jobs:
               'sha256sum --check --status',
               '--no-ui --no-tray --no-restore --ws-port=$CONTROL_PORT',
               'systemctl --user enable --now wallpaper-engine-kde.service',
+              'busctl --user call "$daemon" "$object" "$interface" Quit',
               'kpackagetool6 --type Plasma/Wallpaper',
           )
           missing = [value for value in required if value not in source]
