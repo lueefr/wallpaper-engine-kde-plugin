@@ -196,8 +196,45 @@ with zipfile.ZipFile(owe, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         "plugin.toml",
         '[plugin]\nid = "org.waywallen.open-wallpaper-engine"\nname = "Wallpaper Engine"\nversion = "test"\n',
     )
-    archive.writestr("files.txt", "renderer.bin\n")
-    archive.writestr("renderer.bin", "test renderer")
+    archive.writestr("files.txt", "bin/owe-scene\n")
+    for path, content in (
+        ("bin/owe-scene", b"mock OWE scene renderer"),
+        ("bin/weweb/owe-web", b"mock OWE web renderer"),
+    ):
+        info = zipfile.ZipInfo(path)
+        info.external_attr = (stat.S_IFREG | 0o755) << 16
+        archive.writestr(info, content)
+
+    archive.writestr(
+        "bundled-plugins/org.waywallen.video/plugin.toml",
+        '[plugin]\nid = "org.waywallen.video"\nname = "Video"\nversion = "test"\n',
+    )
+    archive.writestr(
+        "bundled-plugins/org.waywallen.video/files.txt",
+        "bin/waywallen-video-renderer\n",
+    )
+    video_binary = zipfile.ZipInfo(
+        "bundled-plugins/org.waywallen.video/bin/waywallen-video-renderer"
+    )
+    video_binary.external_attr = (stat.S_IFREG | 0o755) << 16
+    archive.writestr(video_binary, b"mock Waywallen video renderer")
+
+    for library in (
+        "libwaywallen-bridge.so",
+        "libavcodec.so.61",
+        "libavformat.so.61",
+        "libavutil.so.59",
+        "libswscale.so.8",
+        "libswresample.so.5",
+    ):
+        info = zipfile.ZipInfo("bundled-runtime/lib/" + library)
+        info.external_attr = (stat.S_IFREG | 0o755) << 16
+        archive.writestr(info, b"mock shared library")
+
+    link = zipfile.ZipInfo("bundled-runtime/lib/libwaywallen-bridge.so.0")
+    link.create_system = 3
+    link.external_attr = (stat.S_IFLNK | 0o777) << 16
+    archive.writestr(link, "libwaywallen-bridge.so")
 
 kde = root / "wallpaper-engine-kde-test.zip"
 with zipfile.ZipFile(kde, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -247,6 +284,8 @@ printf 'Running a clean install with three independent, hash-verified artifacts.
 
 runtime_dir="$XDG_DATA_HOME/wallpaper-engine-kde-plugin/waywallen-runtime"
 plugin_dir="$XDG_DATA_HOME/waywallen/plugins/org.waywallen.open-wallpaper-engine"
+video_plugin_dir="$XDG_DATA_HOME/waywallen/plugins/org.waywallen.video"
+renderer_runtime_dir="$XDG_DATA_HOME/waywallen/.runtime/lib"
 service_file="$XDG_CONFIG_HOME/systemd/user/wallpaper-engine-kde.service"
 
 [[ -x "$runtime_dir/waywallen-launcher" ]]
@@ -255,6 +294,13 @@ service_file="$XDG_CONFIG_HOME/systemd/user/wallpaper-engine-kde.service"
 [[ -x "$runtime_dir/bin/waywallen-x11" ]]
 [[ ! -e "$runtime_dir/bin/waywallen-ui" ]]
 [[ -f "$plugin_dir/plugin.toml" && -f "$plugin_dir/files.txt" ]]
+[[ -x "$plugin_dir/bin/owe-scene" ]]
+[[ -f "$video_plugin_dir/plugin.toml" && -f "$video_plugin_dir/files.txt" ]]
+[[ -x "$video_plugin_dir/bin/waywallen-video-renderer" ]]
+[[ -s "$renderer_runtime_dir/libwaywallen-bridge.so" ]]
+[[ -s "$renderer_runtime_dir/libavcodec.so.61" ]]
+[[ -L "$renderer_runtime_dir/libwaywallen-bridge.so.0" ]]
+[[ "$(readlink "$renderer_runtime_dir/libwaywallen-bridge.so.0")" == "libwaywallen-bridge.so" ]]
 [[ -f "$service_file" ]]
 qml_plugin="$XDG_DATA_HOME/plasma/wallpapers/com.github.catsout.wallpaperEngineKde/contents/ui/Plugin/WaywallenDisplayEmbed/libwaywallen-display-qml.so"
 [[ -x "$qml_plugin" ]]

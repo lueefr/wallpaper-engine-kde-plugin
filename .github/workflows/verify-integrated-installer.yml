@@ -36,6 +36,7 @@ jobs:
           bash -n scripts/build-waywallen-runtime.sh
           bash -n scripts/apply-waywallen-display-integration.sh
           bash -n scripts/apply-owe-compat.sh
+          bash -n scripts/package-owe-runtime.sh
 
       - name: Run isolated installer end-to-end tests
         run: |
@@ -213,6 +214,23 @@ jobs:
           grep -F 'clangdev=22' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
           grep -F 'libcxxabi=20.1.8' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
           grep -F 'libunwind=1.8.3' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'waywallen-video-plugin' distribution/scripts/package-owe-runtime.sh
+          grep -F 'libwaywallen-bridge.so' distribution/scripts/package-owe-runtime.sh
+          grep -F 'libavcodec.so.61' distribution/scripts/package-owe-runtime.sh
+          python3 - <<'PY'
+          import pathlib
+
+          source = pathlib.Path("distribution/scripts/package-owe-runtime.sh").read_text(encoding="utf-8")
+          required = (
+              '''patchelf --set-rpath '$ORIGIN/../../../.runtime/lib' "$BUNDLE_DIR/bin/owe-scene"''',
+              '''patchelf --set-rpath '$ORIGIN:$ORIGIN/../../../../.runtime/lib' "$BUNDLE_DIR/bin/weweb/owe-web"''',
+              '''patchelf --set-rpath '$ORIGIN/../../../.runtime/lib' "$VIDEO_BUNDLE/bin/waywallen-video-renderer"''',
+          )
+          missing = [value for value in required if value not in source]
+          if missing:
+              raise SystemExit("Missing relocatable renderer paths: " + ", ".join(missing))
+          print("Verified relocatable OWE, web and video renderer paths.")
+          PY
 
   display-integration:
     name: Verify Plasma QML integration applies

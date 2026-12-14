@@ -24,7 +24,7 @@ Run the installer once. It detects the system architecture (`x86_64` or `aarch64
 
 1. **Waywallen runtime** — an extractable native package containing the Rust daemon and display backends, without an AppImage or its own user interface.
 2. **Wallpaper Engine for KDE** — a Plasma package built from waywallen-display, with this fork's control panel embedded.
-3. **Open Wallpaper Engine** — the prebuilt scene and web wallpaper plugin, including this fork's compatibility controls.
+3. **Open Wallpaper Engine bundle** — the prebuilt Scene/Web plugin plus the official Waywallen video renderer, automatically installed with its relocatable bridge and FFmpeg runtime libraries. Video and Scene wallpapers do not require a separate renderer download.
 
 Every download is verified against its SHA-256 checksum before installation. The packages are published independently; users do not need to download, extract, or install each component manually.
 
@@ -64,6 +64,8 @@ The included Open Wallpaper Engine plugin preserves these controls:
 Properties exposed by each wallpaper are displayed dynamically in the Library area. Per-wallpaper volume is combined with Waywallen's global volume.
 
 Legacy options without a direct equivalent — battery percentage limits, disabling randomization while paused, favorites toggling, Workshop ID sorting, and the legacy QtMultimedia/MPV selector — are documented as differences rather than being presented as preserved features. See [FEATURE-PARITY.md](docs/FEATURE-PARITY.md).
+
+The OWE package also contains the official `org.waywallen.video` plugin. Its renderer, the Waywallen bridge library, and the FFmpeg libraries it was built against are installed together under the Waywallen user data directory. Renderer binaries use relative `$ORIGIN` library paths, so they do not depend on the build runner's Conda directory or the host's FFmpeg SONAME.
 
 ## Steam Workshop integration
 
