@@ -59,6 +59,52 @@ for name in (
         raise SystemExit(f"Arquivo de integração ausente: {source_file}")
     shutil.copy2(source_file, display / "plugins/qml" / name)
 
+cpp_path = display / "plugins/qml/WaywallenControl.cpp"
+cpp = cpp_path.read_text(encoding="utf-8")
+old_connect = """void WaywallenControl::connectToDaemon() {
+    if (m_connected || m_socket.state() == QAbstractSocket::ConnectingState ||
+        m_socket.state() == QAbstractSocket::ConnectedState) {
+        return;
+    }
+"""
+new_connect = """void WaywallenControl::connectToDaemon() {
+    m_started = true;
+    if (m_connected || m_socket.state() == QAbstractSocket::ConnectingState ||
+        m_socket.state() == QAbstractSocket::ConnectedState) {
+        return;
+    }
+"""
+if old_connect not in cpp:
+    raise SystemExit("O ponto de conexão do cliente mudou; revise o retry antes de compilar.")
+cpp = cpp.replace(old_connect, new_connect, 1)
+
+old_signal = "&QWebSocket::errorOccurred"
+if old_signal not in cpp:
+    raise SystemExit("O sinal de erro QWebSocket não foi encontrado.")
+cpp = cpp.replace(old_signal, "&QWebSocket::error", 1)
+
+old_numeric = """    if (value.metaType().id() == QMetaType::Bool)
+        wireValue = value.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+    else if (value.canConvert<double>())
+        wireValue = QString::number(value.toDouble(), 'g', 15);
+    else
+        wireValue = value.toString();
+"""
+new_numeric = """    const int valueType = value.metaType().id();
+    if (valueType == QMetaType::Bool)
+        wireValue = value.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+    else if (valueType == QMetaType::Double || valueType == QMetaType::Float ||
+             valueType == QMetaType::Int || valueType == QMetaType::UInt ||
+             valueType == QMetaType::LongLong || valueType == QMetaType::ULongLong)
+        wireValue = QString::number(value.toDouble(), 'g', 15);
+    else
+        wireValue = value.toString();
+"""
+if old_numeric not in cpp:
+    raise SystemExit("A serialização das propriedades mudou; revise o patch de tipos.")
+cpp = cpp.replace(old_numeric, new_numeric, 1)
+cpp_path.write_text(cpp, encoding="utf-8")
+
 config_source = source / "extensions/kde/package/contents/ui/config.qml"
 if not config_source.is_file():
     raise SystemExit("A configuração integrada do Plasma não foi encontrada.")
@@ -82,8 +128,6 @@ metadata_path.write_text(
 
 if "Qt6::WebSockets" not in cmake:
     raise SystemExit("Qt WebSockets não foi adicionado ao módulo.")
-if not (display / "plugins/qml/WaywallenControl.cpp").is_file():
-    raise SystemExit("O cliente de controle não foi copiado.")
 print("Painel integrado do Plasma e cliente WebSocket instalados na árvore de build.")
 PY
 

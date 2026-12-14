@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QVector>
 #include <QWebSocket>
 #include <qqml.h>
 
@@ -105,7 +106,6 @@ private:
     void setConnected(bool value);
     void setError(const QString& value);
     void updateBusy();
-    void refreshAfterScan();
     void handleWallpaperList(const QByteArray& payload);
     void handleWallpaperGet(const QByteArray& payload);
     void handleDisplayList(const QByteArray& payload);

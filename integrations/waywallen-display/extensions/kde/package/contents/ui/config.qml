@@ -52,6 +52,13 @@ ColumnLayout {
         control.applyWallpaper(id, targets);
     }
 
+    function propertyLabel(value) {
+        return String(value || "")
+            .replace(/<style>[\s\S]*?<\/style>/gi, "")
+            .replace(/<[^>]*>/g, "")
+            .trim();
+    }
+
     function _probeModule() {
         const c = Qt.createComponent("Plugin/PluginInfo.qml", Component.PreferSynchronous, root);
         if (!c) {
@@ -262,7 +269,7 @@ ColumnLayout {
                             Component {
                                 id: boolEditor
                                 QQC2.CheckBox {
-                                    text: modelData.text
+                                    text: root.propertyLabel(modelData.text)
                                     checked: Boolean(modelData.value)
                                     onToggled: control.setWallpaperProperty(
                                                    control.selectedWallpaper.id,
@@ -279,7 +286,7 @@ ColumnLayout {
                                         Layout.fillWidth: true
                                         QQC2.Label {
                                             Layout.fillWidth: true
-                                            text: modelData.text
+                                            text: root.propertyLabel(modelData.text)
                                         }
                                         QQC2.Label {
                                             text: Number(modelData.value).toLocaleString()
@@ -307,7 +314,7 @@ ColumnLayout {
                                 id: choiceEditor
                                 ColumnLayout {
                                     Layout.fillWidth: true
-                                    QQC2.Label { text: modelData.text }
+                                    QQC2.Label { text: root.propertyLabel(modelData.text) }
                                     QQC2.ComboBox {
                                         Layout.fillWidth: true
                                         model: modelData.choices
@@ -469,8 +476,8 @@ ColumnLayout {
                                     opacity: 0.7
                                 }
                                 QQC2.Button {
-                                    text: "Assinar"
-                                    enabled: control.connected
+                                    text: modelData.downloaded ? "Já está na biblioteca" : "Assinar"
+                                    enabled: control.connected && !modelData.downloaded
                                     onClicked: control.subscribeWorkshopItem(modelData.id, true)
                                 }
                             }

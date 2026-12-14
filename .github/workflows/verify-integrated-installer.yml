@@ -1,4 +1,4 @@
-name: Verify integrated installer
+name: Verify headless KDE installer and integration
 
 on:
   push:
@@ -7,10 +7,14 @@ on:
       - "maintenance/**"
     paths:
       - "install.sh"
+      - "scripts/**"
+      - "integrations/waywallen-display/**"
       - ".github/workflows/verify-integrated-installer.yml"
   pull_request:
     paths:
       - "install.sh"
+      - "scripts/**"
+      - "integrations/waywallen-display/**"
       - ".github/workflows/verify-integrated-installer.yml"
 
 permissions:
@@ -18,14 +22,19 @@ permissions:
 
 jobs:
   syntax:
+    name: Shell, Python and packaging contract
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Validate shell syntax
-        run: bash -n install.sh
+      - name: Validate all shell scripts
+        run: |
+          bash -n install.sh
+          bash -n scripts/apply-waywallen-build-compat.sh
+          bash -n scripts/apply-waywallen-display-integration.sh
+          bash -n scripts/apply-owe-compat.sh
 
-      - name: Validate embedded Python programs
+      - name: Compile Python blocks embedded in installer
         run: |
           python3 - <<'PY'
           import pathlib
@@ -33,9 +42,97 @@ jobs:
 
           source = pathlib.Path("install.sh").read_text(encoding="utf-8")
           programs = re.findall(r"<<'PY'[^\n]*\n(.*?)\nPY(?=\n|$)", source, re.S)
-          if not programs:
-              raise SystemExit("No embedded Python programs found")
+          if len(programs) < 3:
+              raise SystemExit(f"Expected at least 3 embedded Python blocks, found {len(programs)}")
           for index, program in enumerate(programs, start=1):
               compile(program, f"install.sh:python-block-{index}", "exec")
-          print(f"Validated {len(programs)} embedded Python programs")
+          print(f"Validated {len(programs)} embedded Python blocks")
           PY
+
+      - name: Verify installer contract
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          source = pathlib.Path("install.sh").read_text(encoding="utf-8")
+          required = (
+              'readonly RELEASE_TAG="integrated-nightly"',
+              'MANIFEST_NAME="integrated-waywallen-manifest-$ARCH.json"',
+              'for component in waywallen waywallen_display open_wallpaper_engine',
+              'sha256sum --check --status',
+              '--no-ui --no-tray --ws-port=$CONTROL_PORT',
+              'systemctl --user enable --now wallpaper-engine-kde.service',
+              'kpackagetool6 --type Plasma/Wallpaper',
+          )
+          missing = [value for value in required if value not in source]
+          if missing:
+              raise SystemExit("Installer contract missing: " + ", ".join(missing))
+
+          if re.search(r'^\s*Exec=.*waywallen-ui', source, re.M):
+              raise SystemExit("The installer must not start the Waywallen GUI.")
+          if re.search(r'^\s*ln\s+-s.*waywallen', source, re.M):
+              raise SystemExit("The installer must not create a Waywallen launcher.")
+
+          print("Verified the three independent downloads, SHA-256 checks, headless service and Plasma KPackage.")
+          PY
+
+  compatibility:
+    name: Verify pinned upstream patches
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out this fork
+        uses: actions/checkout@v4
+        with:
+          path: distribution
+
+      - name: Check out supported Waywallen source
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/waywallen
+          ref: 52b80a64a3825b75fe8204f02c040fa952f0475c
+          path: waywallen
+
+      - name: Check out supported Open Wallpaper Engine source
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/open-wallpaper-engine
+          ref: 07621bc70b497b362753063d4afe518139806cc4
+          path: open-wallpaper-engine
+
+      - name: Apply the Waywallen build fix
+        run: |
+          bash distribution/scripts/apply-waywallen-build-compat.sh "$GITHUB_WORKSPACE/waywallen"
+          git -C waywallen diff --check
+          grep -F 'liimage = { version = "0.1.0" }' waywallen/ui/lito.toml
+
+      - name: Apply the OWE legacy Scene controls
+        run: |
+          bash distribution/scripts/apply-owe-compat.sh "$GITHUB_WORKSPACE/open-wallpaper-engine"
+          git -C open-wallpaper-engine diff --check
+          grep -F 'waywallen.scene_fill_mode' open-wallpaper-engine/cli/scene/src/waywallen.cpp
+          grep -F 'waywallen.wallpaper_volume' open-wallpaper-engine/cli/scene/src/waywallen.cpp
+
+  display-integration:
+    name: Verify Plasma QML integration applies
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out waywallen-display
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/waywallen-display
+          ref: 51f837ae5de3e6a156504816e5fc5b0caac87cab
+          path: waywallen-display
+
+      - name: Check out this fork
+        uses: actions/checkout@v4
+        with:
+          path: distribution
+
+      - name: Apply integrated KDE settings panel
+        run: |
+          bash distribution/scripts/apply-waywallen-display-integration.sh "$GITHUB_WORKSPACE/waywallen-display"
+          git -C waywallen-display diff --check
+          grep -F 'Qt6::WebSockets' waywallen-display/plugins/qml/CMakeLists.txt
+          grep -F 'WW.WaywallenControl' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'Workshop' waywallen-display/extensions/kde/package/contents/ui/config.qml

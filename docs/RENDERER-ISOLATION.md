@@ -1,34 +1,18 @@
 # Arquitetura e isolamento do renderer
 
-## Distribuição de instalação única
+## Experiência de instalação e uso
 
-Este fork fornece uma distribuição integrada, não um conjunto de instruções para instalar três projetos manualmente. O instalador baixa um único arquivo por arquitetura que contém:
+A distribuição tem um único instalador, que baixa três pacotes independentes — Waywallen runtime, pacote KDE integrado e Open Wallpaper Engine — e valida cada artefato por SHA-256.
 
-- O AppImage Waywallen, construído do commit mais recente do upstream.
-- O pacote KDE Plasma de waywallen-display.
-- O plugin Open Wallpaper Engine recompilado com os controles preservados por este fork.
-- Um manifest com versões, commits e artefatos usados.
+O Waywallen fica restrito ao papel de serviço de fundo. O instalador não deixa a GUI \`waywallen-ui\`, não instala um atalho, não cria entrada de tray nem registra uma aplicação de autostart. O serviço systemd do usuário inicia o daemon com:
 
-O instalador extrai o runtime para uma pasta persistente do usuário, instala o pacote KDE com kpackagetool6, coloca o plugin OWE no diretório de plugins do Waywallen, cria atalhos e configura a inicialização automática. A atualização troca os componentes distribuídos sem remover a biblioteca e as configurações pessoais do Waywallen.
+~~~sh
+waywallen --no-ui --no-tray --ws-port=49273
+~~~
 
-O workflow resolve os commits upstream e gera os pacotes x86_64/aarch64. O runtime Waywallen e o bridge usado pelo OWE são compilados a partir do mesmo commit. O pacote de display usa a última release publicada do upstream. Se a versão upstream do OWE mudar e deixar de corresponder ao patch fixado, o workflow não publica um pacote novo até que a compatibilidade seja atualizada.
+O usuário interage apenas com **Wallpaper Engine for KDE** na página de configuração do wallpaper do Plasma. O pacote KDE inclui o controlador QML que conversa com a API local do daemon para listar bibliotecas, telas, wallpapers, propriedades e fontes remotas do Workshop.
 
-## Problema da implementação clássica
-
-A implementação clássica usa um item QML SceneViewer respaldado pelo renderer Vulkan de cenas. Tanto o item quanto o renderer estão ligados ao plugin QML carregado pelo plasmashell.
-
-A ligação aparece no código legado:
-
-1. src/CMakeLists.txt inclui backend_scene no mesmo build do plugin Plasma.
-2. O plugin liga diretamente wescene-renderer-qml.
-3. src/plugin.cpp registra SceneObject como o tipo QML SceneViewer.
-4. plugin/contents/ui/backend/Scene.qml instancia SceneViewer.
-
-Assim, uma falha fatal do driver Vulkan, estado nativo inválido, corrupção de memória ou crash do renderer pode encerrar o processo que hospeda o plugin e derrubar o plasmashell. Capturar exceções C++ não recupera o processo após SIGSEGV ou SIGABRT.
-
-## Arquitetura integrada
-
-O caminho de renderização é separado:
+## Caminho de renderização
 
 ~~~text
 Wallpaper Engine Scene/Web
@@ -37,29 +21,33 @@ Wallpaper Engine Scene/Web
 OWE renderer subprocess
           |
           v
-Waywallen daemon / display protocol
+Waywallen daemon
           |
-          | DMA-BUF frames + synchronization fences
+          | display protocol, DMA-BUF frames e sync fences
           v
-waywallen-display KDE client (QML)
+waywallen-display QML client (KDE Plasma)
           |
           v
 plasmashell / desktop
 ~~~
 
-O daemon Waywallen controla o runtime e os processos de renderer. O OWE Vulkan não é carregado como biblioteca nativa dentro do plasmashell. O cliente KDE recebe frames usando o protocolo de display e os buffers DMA-BUF, sem incorporar o renderer de cenas no shell.
+OWE e os renderers Vulkan rodam fora do processo plasmashell. O módulo KDE integrado contém apenas o cliente de apresentação, o painel de controle e o protocolo local de gestão. O processo do daemon gerencia os renderers; não é carregado como biblioteca Vulkan dentro do shell.
 
-Se o processo do renderer falhar, o wallpaper pode parar ou desaparecer, mas o processo do Plasma não depende do endereço de memória do renderer. O próprio pacote QML de exibição ainda é carregado pelo Plasma; bugs nessa integração ou no shell continuam podendo causar falhas do desktop. A fronteira de isolamento protege contra crashes no renderer, não contra todo defeito possível no KDE.
+## Fronteira de falha
 
-## Instalação e atualização
+Um crash do processo do renderer pode interromper ou remover o wallpaper, mas não compartilha o endereço de memória com o plasmashell. O cliente QML de apresentação e o painel de configuração ainda são carregados pelo Plasma. Um bug nesses componentes ou no próprio Plasma pode, portanto, ainda afetar o shell; o isolamento não promete proteger contra todo defeito do KDE.
 
-A instalação suportada é pelo script install.sh, que baixa apenas o pacote integrado da arquitetura detectada, valida SHA-256 e configura os três componentes. Não é necessário buscar AppImage, display ZIP e OWE ZIP individualmente.
+A implementação clássica era diferente: o plugin QML registrava um \`SceneViewer\` que ligava diretamente o renderer Vulkan. Como esse componente era carregado dentro do plasmashell, falhas de driver, estado nativo inválido ou corrupção de memória podiam encerrar o shell. Essa implementação foi arquivada e não faz parte da distribuição integrada.
 
-O arquivo integrado inclui um manifest com os commits usados, permitindo reproduzir e auditar cada distribuição. O código antigo permanece no repositório apenas como referência histórica e não é carregado pela distribuição Waywallen.
+## Instalação e estado persistente
 
-## Referências de implementação
+Os binários do runtime ficam em \`~/.local/share/wallpaper-engine-kde-plugin/waywallen.AppDir\`; a unidade systemd fica em \`~/.config/systemd/user/wallpaper-engine-kde.service\`. O plugin OWE fica no diretório de plugins do Waywallen e o pacote de wallpaper KDE é instalado com \`kpackagetool6\`.
+
+A biblioteca e as configurações pessoais do Waywallen permanecem nos diretórios próprios do usuário. Atualizações trocam os três componentes fornecidos por esta distribuição, sem apagar wallpapers baixados ou configurações pessoais.
+
+## Referências
 
 - [Waywallen](https://github.com/waywallen/waywallen)
 - [waywallen-display](https://github.com/waywallen/waywallen-display)
 - [Open Wallpaper Engine](https://github.com/waywallen/open-wallpaper-engine)
-- [Protocolo e integração KDE](https://github.com/waywallen/waywallen-display/tree/main/extensions/kde)
+- [Build integrado](../.github/workflows/build-integrated-bundle.yml)

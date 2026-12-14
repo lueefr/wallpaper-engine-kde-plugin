@@ -1,88 +1,99 @@
-# Wallpaper Engine para KDE Plasma 6
+# Wallpaper Engine for KDE Plasma 6
 
-Uma distribuição integrada para usar papéis de parede do Wallpaper Engine no KDE Plasma 6, baseada no Waywallen e com o renderer executado fora do processo do Plasma.
+Um provedor de wallpaper animado integrado às configurações do KDE Plasma 6. Usa o runtime do Waywallen para renderização isolada e o Open Wallpaper Engine para cenas/Web, mas **toda a interface de uso fica dentro da página de configuração do wallpaper no Plasma**.
 
-**A instalação é única:** o instalador baixa um pacote integrado que já contém o Waywallen, a integração visual do KDE e o plugin Open Wallpaper Engine com os controles de cena preservados. Não é necessário baixar ou instalar os três projetos separadamente.
+**Não existe uma GUI do Waywallen nesta distribuição.** O serviço inicia em segundo plano com \`--no-ui --no-tray\`; não há janela, tray, ícone próprio, atalho de aplicativo nem segunda tela de configurações. A biblioteca, as propriedades da cena, as opções de exibição e o Workshop ficam na configuração do provedor de wallpaper do KDE.
 
-## Instalação
+## Instalação — um único comando
 
-Requisitos: KDE Plasma 6, Linux x86_64 ou aarch64, Python 3.11+, curl, tar, sha256sum e kpackagetool6. O driver Vulkan do sistema também precisa estar instalado e funcionando.
+Requisitos: KDE Plasma 6, systemd de usuário, sessão D-Bus do KDE, internet e Steam desktop instalado para o fluxo do Workshop.
+
+Prévia deste PR:
 
 ~~~sh
 curl -fL https://raw.githubusercontent.com/lueefr/wallpaper-engine-kde-plugin/maintenance/plasma-6.8-waywallen-isolation/install.sh | bash
 ~~~
 
-O comando acima instala a versão de prévia deste PR. Depois que a alteração for integrada em main, o endereço permanente será:
+Depois do merge para \`main\`, o endereço permanente será:
 
 ~~~sh
 curl -fL https://raw.githubusercontent.com/lueefr/wallpaper-engine-kde-plugin/main/install.sh | bash
 ~~~
 
-O instalador:
-1. Baixa um único arquivo de distribuição para a arquitetura detectada e valida seu SHA-256.
-2. Instala o runtime Waywallen em uma pasta persistente do usuário.
-3. Instala o pacote de wallpaper do KDE Plasma.
-4. Instala o plugin Open Wallpaper Engine já compilado e com as alterações de compatibilidade deste fork.
-5. Cria um atalho no menu de aplicativos e uma entrada de inicialização automática.
+O usuário executa somente esse instalador. Ele detecta a arquitetura (\`x86_64\` ou \`aarch64\`), consulta a release integrada, lê o manifesto e baixa automaticamente **três pacotes separados**:
 
-A instalação é local e não usa sudo. O instalador não apaga a biblioteca, os wallpapers nem as configurações já existentes do Waywallen. Atualizações substituem somente os componentes fornecidos por esta distribuição.
+1. **Waywallen runtime** — AppImage do daemon/renderer, compilado do commit mais recente do projeto.
+2. **Wallpaper Engine for KDE** — pacote Plasma construído do waywallen-display, com o painel de controle deste fork embutido.
+3. **Open Wallpaper Engine** — plugin de cenas/Web já compilado e com os controles de compatibilidade deste fork.
 
-Após instalar, reinicie a sessão do Plasma ou reinicie o plasmashell para carregar o pacote atualizado. Em seguida, abra **Configurar área de trabalho e papel de parede** e selecione **Waywallen**. O serviço também é iniciado na sessão atual quando há uma sessão D-Bus disponível.
+Cada download é verificado com SHA-256 antes da instalação. Os pacotes são publicados separadamente; não há um arquivo monolítico que o usuário precise extrair e instalar componente por componente.
 
-## O que vem no pacote
+O instalador instala automaticamente a dependência Qt 6 WebSockets quando ela estiver ausente, usando o gerenciador de pacotes da distribuição (em Arch Linux, prefere \`yay\`). Essa etapa pode solicitar autenticação administrativa apenas para a dependência de sistema; o restante da instalação é local ao usuário.
 
-Cada pacote integrado inclui:
+O processo Waywallen é instalado como serviço systemd de usuário e executado com:
 
-| Componente | Função |
-|---|---|
-| Waywallen | Aplicativo, daemon, gerenciador de wallpapers e renderers base |
-| waywallen-display | Integração de wallpaper do KDE Plasma 6 e cliente de frames |
-| Open Wallpaper Engine | Suporte a cenas e wallpapers Web do Wallpaper Engine, com este fork aplicando os controles preservados |
+~~~sh
+waywallen --no-ui --no-tray --ws-port=49273
+~~~
 
-O workflow consulta as versões upstream antes de montar o pacote. O Waywallen é compilado a partir do commit mais recente de main, em vez de reutilizar um AppImage antigo quando o código-fonte upstream já avançou. A integração KDE usa o pacote da última release publicada do waywallen-display. O Open Wallpaper Engine é compilado a partir do commit upstream verificado contra o patch de compatibilidade.
+O instalador não cria um atalho para Waywallen nem registra uma aplicação gráfica de inicialização. Para usar o plugin, abra **Configurações do sistema → Papel de parede** e escolha **Wallpaper Engine for KDE**. Reinicie a sessão do Plasma se a página ainda não aparecer após a instalação.
 
-Versões upstream verificadas em 13 de dezembro de 2026:
-- Waywallen: código-fonte main versão 0.7.0; a última AppImage publicada pelo upstream ainda era 0.6.3.
-- waywallen-display: release v0.4.10.
-- Open Wallpaper Engine: commit 07621bc70b497b362753063d4afe518139806cc4, que recebe o patch deste fork.
+## Interface dentro do KDE Plasma
 
-O workflow gera o AppImage do Waywallen a partir do código-fonte mais novo, compila o OWE contra o mesmo commit do bridge e só publica o pacote integrado depois que as duas compilações e as verificações terminam com sucesso. Se a API do OWE mudar e o patch deixar de corresponder ao código atual, a publicação é interrompida até a compatibilidade ser atualizada.
+A página de configuração do próprio wallpaper tem três áreas:
 
-## Controles preservados
+- **Biblioteca:** wallpapers locais, pré-visualização, tipo/canvas, escolha da tela de destino, botão para aplicar e controles específicos do wallpaper selecionado.
+- **Workshop:** pesquisa de itens, login Steam por QR code, saída da conta e assinatura de wallpapers.
+- **Tela e serviço:** telas detectadas, nome/diagnóstico do display, encaminhamento do mouse e estado da conexão com o backend.
 
-O plugin OWE incluído restaura configurações por wallpaper que existiam no plugin clássico:
+Não é necessário abrir a janela do Waywallen para selecionar um wallpaper ou alterar suas propriedades. A página usa o protocolo de controle local do daemon e o módulo QML integrado no próprio pacote Plasma.
+
+## Controles de cena preservados
+
+O plugin Open Wallpaper Engine incluído mantém:
 
 | Controle | Opções |
 |---|---|
-| Modo de exibição | Keep Aspect Ratio, Scale and Crop, Scale to Fill |
+| Modo de exibição | Keep Aspect Ratio (\`fit\`), Scale and Crop (\`crop\`), Scale to Fill (\`stretch\`) |
 | Velocidade | 0,1× a 16× |
 | Volume individual | 0% a 100% |
-| Áudio individual | Ativar/desativar áudio |
-| Parallax de mouse | Configuração por cena |
+| Áudio individual | Ativar/desativar |
+| Parallax de mouse | Propriedade por cena |
+| FPS | Controle da taxa de quadros do renderer |
 
-Os controles de rotação, espelhamento e posicionamento adicionais do Waywallen atuam no canvas/display. Eles não são apresentados como controles por wallpaper quando o escopo é diferente.
+As propriedades expostas pelo próprio wallpaper são apresentadas dinamicamente na área Biblioteca. O volume individual é combinado com o volume global do Waywallen.
 
-Algumas opções antigas não têm equivalente direto no Waywallen atual: limite de bateria em porcentagem, bloqueio de randomização enquanto pausado, alternância de favoritos, ordenação por Workshop ID e seletor antigo de backend QtMultimedia/MPV. Os detalhes estão em [FEATURE-PARITY.md](docs/FEATURE-PARITY.md).
+As opções antigas sem equivalente direto — limite de bateria em porcentagem, não aleatorizar enquanto pausado, toggle de favoritos, ordenação por Workshop ID e seletor legado QtMultimedia/MPV — continuam documentadas como diferenças, não como recursos falsamente preservados. Veja [FEATURE-PARITY.md](docs/FEATURE-PARITY.md).
+
+## Steam Workshop: o que é automatizado
+
+O instalador já instala o plugin OWE e o associa ao Waywallen. Dentro do Plasma, o usuário pode pesquisar o Workshop, iniciar o login QR, assinar itens e ver quais resultados já estão disponíveis localmente.
+
+**A assinatura não é o download do arquivo.** O OWE/Waywallen gerencia a assinatura; o cliente Steam desktop é quem baixa o item para a biblioteca local. Mantenha o Steam aberto enquanto o download ocorre. Quando o arquivo chegar à biblioteca, use Atualizar na página do wallpaper para atualizar a lista local. Não é preciso instalar o plugin OWE nem configurar uma segunda GUI.
 
 ## Isolamento do renderer
 
-O renderer Vulkan do Wallpaper Engine é executado em um processo separado controlado pelo Waywallen. O Plasma carrega somente a integração de exibição do Waywallen e recebe frames pelo protocolo de display/DMA-BUF. O renderer de cenas não é carregado dentro do plasmashell.
+O renderer Vulkan de cenas/Web executa fora do processo \`plasmashell\`, supervisionado pelo daemon Waywallen. O plugin de exibição Plasma só recebe os frames pelo protocolo de display/DMA-BUF e encaminha a entrada do mouse. Um crash do renderer não compartilha o endereço de memória do shell.
 
-Isso reduz o risco de um crash do renderer derrubar o desktop. Não significa que toda falha possível no próprio Plasma ou no cliente QML do wallpaper seja isolada. Veja [RENDERER-ISOLATION.md](docs/RENDERER-ISOLATION.md).
+O cliente QML de exibição e a página de configuração ainda são carregados pelo Plasma; bugs nesses componentes ou no próprio Plasma continuam fora dessa fronteira de isolamento. Detalhes em [RENDERER-ISOLATION.md](docs/RENDERER-ISOLATION.md).
 
-## Steam Workshop
+## Versões upstream e build
 
-Para navegar, assinar e baixar wallpapers do Steam Workshop, ainda é necessário ter o Wallpaper Engine instalado no Steam e manter os itens assinados disponíveis localmente. Essa exigência vem do próprio fluxo do Workshop; wallpapers locais de cena e Web podem ser usados sem baixar conteúdo do Workshop.
+A distribuição integrada resolve e registra os commits usados em cada release:
 
-## Desenvolvimento e manutenção
+- Waywallen: commit mais recente de \`main\`, compilado em AppImage.
+- waywallen-display: última release publicada, reconstruída com o controlador e a página Plasma deste fork.
+- Open Wallpaper Engine: commit explicitamente suportado pelo patch de compatibilidade; se o upstream mudar, o build para até que o patch seja revisto.
 
-O pacote integrado é montado por [.github/workflows/build-integrated-bundle.yml](.github/workflows/build-integrated-bundle.yml). O workflow suporta x86_64 e aarch64, consulta upstream, compila Waywallen e OWE, verifica o pacote KDE e publica os dois pacotes de arquitetura na release móvel integrated-nightly.
+Há uma correção temporária para Waywallen 0.7.0: o manifesto upstream solicita \`liimage 0.1.0\` com o recurso \`libjxl\`, que ainda não é declarado por essa versão publicada. O build remove apenas essa solicitação opcional. JPEG, PNG e WebP permanecem disponíveis; suporte da UI a JPEG XL fica pendente até a dependência upstream compatível existir.
 
-O instalador está em [install.sh](install.sh). A distribuição mantém o patch em [0001-preserve-legacy-scene-controls.patch](patches/open-wallpaper-engine/0001-preserve-legacy-scene-controls.patch); seu alvo é fixado para que uma alteração incompatível no upstream não seja empacotada silenciosamente.
+O workflow [build-integrated-bundle.yml](.github/workflows/build-integrated-bundle.yml) compila os três pacotes para x86_64 e aarch64, integra o painel Plasma, cria um manifesto SHA-256 e só publica a release \`integrated-nightly\` quando todas as etapas passam.
+
+O instalador está em [install.sh](install.sh). O código de cliente QML/Protobuf está em [integrations/waywallen-display](integrations/waywallen-display).
 
 Projetos upstream:
 - [Waywallen](https://github.com/waywallen/waywallen)
 - [waywallen-display](https://github.com/waywallen/waywallen-display)
 - [Open Wallpaper Engine](https://github.com/waywallen/open-wallpaper-engine)
 
-A implementação antiga deste repositório continua arquivada para consulta em [OLD-README.md](OLD-README.md). Ela não é usada pela distribuição integrada.
+A implementação clássica, que carregava o renderer no processo Plasma, permanece arquivada em [OLD-README.md](OLD-README.md) apenas para referência.

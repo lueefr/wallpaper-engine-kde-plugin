@@ -271,12 +271,12 @@ void WaywallenControl::sendRequest(
     QByteArray request;
     appendInteger(request, 1, requestId);
     appendBytes(request, payloadTag, payload);
-    QByteArray frame;
-    appendBytes(frame, 1, request);
     m_pending.insert(requestId, operation);
     if (!wasBusy) updateBusy();
 
-    if (m_socket.sendBinaryMessage(frame) < 0) {
+    // The control protocol sends a bare Request from the client. Only
+    // daemon-to-client messages are wrapped in ServerFrame.
+    if (m_socket.sendBinaryMessage(request) < 0) {
         m_pending.remove(requestId);
         updateBusy();
         setError(m_socket.errorString());
@@ -289,6 +289,8 @@ void WaywallenControl::refresh() {
         return;
     }
     setError({});
+    m_autoDetectRequested = false;
+    m_scanRequested = false;
     sendRequest(23, {}, QStringLiteral("display_list"));
     sendRequest(26, {}, QStringLiteral("library_list"));
     sendRequest(19, {}, QStringLiteral("wallpaper_list"));
@@ -309,13 +311,6 @@ void WaywallenControl::scanLibraries() {
         return;
     }
     sendRequest(20, {}, QStringLiteral("wallpaper_scan"));
-}
-
-void WaywallenControl::refreshAfterScan() {
-    QTimer::singleShot(1600, this, [this]() {
-        refreshWallpapers();
-        sendRequest(23, {}, QStringLiteral("display_list"));
-    });
 }
 
 void WaywallenControl::loadWallpaper(const QString& wallpaperId) {
@@ -397,7 +392,7 @@ void WaywallenControl::searchWorkshop(const QString& query) {
     QByteArray body;
     appendString(body, 1, m_sourceId);
     appendString(body, 2, query);
-    appendString(body, 3, QStringLiteral("trend_week"));
+    // Empty sort_key asks the daemon to use the source's first declared sort.
     appendInteger(body, 4, 0);
     sendRequest(51, body, QStringLiteral("remote_search"));
 }
@@ -419,7 +414,7 @@ void WaywallenControl::beginSteamLogin() {
     QByteArray body;
     appendString(body, 1, m_pluginId);
     appendString(body, 2, QStringLiteral("steam_sign_in"));
-    sendRequest(69, body, QStringLiteral("plugin_action"));
+    sendRequest(69, body, QStringLiteral("plugin_action:steam_sign_in"));
     m_loginStatus = tr("Waiting for Steam QR code…");
     emit loginStatusChanged();
 }
@@ -429,7 +424,7 @@ void WaywallenControl::signOutSteam() {
     QByteArray body;
     appendString(body, 1, m_pluginId);
     appendString(body, 2, QStringLiteral("steam_sign_out"));
-    sendRequest(69, body, QStringLiteral("plugin_action"));
+    sendRequest(69, body, QStringLiteral("plugin_action:steam_sign_out"));
 }
 
 void WaywallenControl::cancelSteamLogin() {
@@ -498,7 +493,7 @@ void WaywallenControl::handleResponse(const QByteArray& payload) {
         const auto* result = findField(response, 42);
         if (result && result->wire == 2) handleWallpaperGet(result->bytes);
     } else if (operation == QStringLiteral("wallpaper_scan")) {
-        refreshAfterScan();
+        // WallpaperSyncFinished arrives as a server event when scanning ends.
     } else if (operation.startsWith(QStringLiteral("wallpaper_property_set:"))) {
         loadWallpaper(operation.section(QLatin1Char(':'), 1));
     } else if (operation == QStringLiteral("remote_availability")) {
@@ -507,18 +502,25 @@ void WaywallenControl::handleResponse(const QByteArray& payload) {
     } else if (operation == QStringLiteral("remote_search")) {
         const auto* result = findField(response, 51);
         if (result && result->wire == 2) handleRemoteSearch(result->bytes);
-    } else if (operation == QStringLiteral("plugin_action")) {
+    } else if (operation.startsWith(QStringLiteral("plugin_action:"))) {
         const auto* result = findField(response, 69);
         if (result && result->wire == 2) {
             QVector<Field> action;
             if (decodeFields(result->bytes, action)) {
                 if (integerField(action, 1) == 0) {
                     setError(stringField(action, 2));
-                } else {
+                    m_loginStatus = stringField(action, 2);
+                } else if (operation.endsWith(QStringLiteral("steam_sign_in"))) {
                     m_loginSessionId = stringField(action, 3);
                     m_loginStatus = tr("Scan the QR code with Steam to finish signing in.");
-                    emit loginStatusChanged();
+                } else {
+                    m_loginSessionId.clear();
+                    m_qrImage.clear();
+                    m_loginStatus = tr("Signed out of Steam.");
+                    emit qrImageChanged();
+                    sendRequest(50, QByteArray::fromHex("0801"), QStringLiteral("remote_availability"));
                 }
+                emit loginStatusChanged();
             }
         }
     } else if (operation == QStringLiteral("subscription_set")) {
@@ -541,8 +543,22 @@ void WaywallenControl::handleResponse(const QByteArray& payload) {
 void WaywallenControl::handleEvent(const QByteArray& payload) {
     QVector<Field> event;
     if (!decodeFields(payload, event)) return;
-    const auto* login = findField(event, 23);
-    if (login && login->wire == 2) handleQrLoginProgress(login->bytes);
+
+    // Refresh the library only after the daemon reports that its source scan
+    // finished; do not rely on a fixed delay after the fire-and-forget request.
+    if (const auto* scan = findField(event, 11); scan && scan->wire == 2) {
+        QVector<Field> result;
+        if (decodeFields(scan->bytes, result)) {
+            const QString error = stringField(result, 2);
+            if (!error.isEmpty()) setError(error);
+            refreshWallpapers();
+        }
+    }
+
+    if (const auto* login = findField(event, 23); login && login->wire == 2)
+        handleQrLoginProgress(login->bytes);
+    if (findField(event, 24))
+        sendRequest(50, QByteArray::fromHex("0801"), QStringLiteral("remote_availability"));
 }
 
 void WaywallenControl::handleWallpaperList(const QByteArray& payload) {
@@ -687,11 +703,14 @@ void WaywallenControl::handleRemoteAvailability(const QByteArray& payload) {
         if (!decodeFields(field.bytes, source)) continue;
         const QString id = stringField(source, 1);
         const QString name = stringField(source, 2);
-        if (id == QStringLiteral("wallpaper_engine") ||
-            name.compare(QStringLiteral("Workshop"), Qt::CaseInsensitive) == 0) {
+        const QString ownerPluginId = stringField(source, 7);
+        const bool isOweSource =
+            ownerPluginId == QStringLiteral("org.waywallen.open-wallpaper-engine") ||
+            id.contains(QStringLiteral("wallpaper_engine"), Qt::CaseInsensitive) ||
+            name.contains(QStringLiteral("Wallpaper Engine"), Qt::CaseInsensitive);
+        if (isOweSource) {
             if (!id.isEmpty()) m_sourceId = id;
-            const QString pluginId = stringField(source, 7);
-            if (!pluginId.isEmpty()) m_pluginId = pluginId;
+            if (!ownerPluginId.isEmpty()) m_pluginId = ownerPluginId;
         }
     }
 }
@@ -735,13 +754,32 @@ void WaywallenControl::handleQrLoginProgress(const QByteArray& payload) {
         emit qrImageChanged();
     }
     const QString error = stringField(progress, 7);
+    const QString displayValue = stringField(progress, 6);
+    const QString title = stringField(progress, 8);
+    const QString instruction = stringField(progress, 9);
+    const quint64 state = integerField(progress, 4);
     if (!error.isEmpty()) {
         m_loginStatus = error;
+    } else if (!instruction.isEmpty()) {
+        m_loginStatus = instruction;
+    } else if (!title.isEmpty()) {
+        m_loginStatus = title;
+    } else if (state == 5) {
+        m_loginStatus = displayValue.isEmpty()
+                            ? tr("Steam login completed.")
+                            : tr("Connected to Steam as %1").arg(displayValue);
+    } else if (state == 6) {
+        m_loginStatus = tr("Steam QR login expired. Start again.");
+    } else if (state == 7) {
+        m_loginStatus = tr("Steam login failed.");
+    } else if (state == 8) {
+        m_loginStatus = tr("Steam login cancelled.");
+    } else if (state == 3) {
+        m_loginStatus = tr("Confirm this login in the Steam mobile app.");
+    } else if (state == 2 || state == 4) {
+        m_loginStatus = tr("Scan the QR code with the Steam mobile app.");
     } else {
-        const QString title = stringField(progress, 8);
-        const QString instruction = stringField(progress, 9);
-        m_loginStatus = !instruction.isEmpty() ? instruction :
-                        (!title.isEmpty() ? title : tr("Finish signing in to Steam."));
+        m_loginStatus = tr("Starting Steam login…");
     }
     emit loginStatusChanged();
 }
