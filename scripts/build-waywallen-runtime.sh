@@ -58,8 +58,9 @@ mkdir -p "$output_dir"
 archive="$output_dir/waywallen-runtime-$version-$expected_arch.tar.gz"
 rm -f "$archive"
 tar -C "$tmp_dir" -czf "$archive" waywallen-runtime
-tar -tzf "$archive" | grep -Fxq 'waywallen-runtime/waywallen-launcher' || fail "Launcher ausente no pacote"
+tar -tzf "$archive" > "$tmp_dir/archive.list" || fail "Não foi possível listar o runtime empacotado"
+grep -Fxq 'waywallen-runtime/waywallen-launcher' "$tmp_dir/archive.list" || fail "Launcher ausente no pacote"
 for binary in waywallen waywallen-layer-shell waywallen-x11; do
-    tar -tzf "$archive" | grep -Fxq "waywallen-runtime/bin/$binary" || fail "$binary ausente no pacote"
+    grep -Fxq "waywallen-runtime/bin/$binary" "$tmp_dir/archive.list" || fail "$binary ausente no pacote"
 done
 printf '\nRuntime nativo criado: %s\n' "$archive"
