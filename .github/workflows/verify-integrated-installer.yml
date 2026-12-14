@@ -262,6 +262,13 @@ jobs:
           grep -F 'WaywallenConfigurationContent.qml' waywallen-display/extensions/kde/package/contents/ui/config.qml
           ! grep -F 'Plugin/WaywallenDisplayEmbed' waywallen-display/extensions/kde/package/contents/ui/config.qml
           grep -F 'WW.WaywallenControl' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'implicitWidth: 960' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'implicitWidth: 960' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'GridView {' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'Layout.preferredWidth: 340' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'appendString(body, 1, m_sourceId);' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
+          ! grep -F 'm_pluginId' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
+          ! grep -F 'm_pluginId' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.hpp
           test "$(grep -Fc 'QQC2.ScrollView {' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml)" -eq 3
           ! grep -Eq '^[[:space:]]*ScrollView[[:space:]]*[{]' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'appendInteger(body, 4, 1);' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp

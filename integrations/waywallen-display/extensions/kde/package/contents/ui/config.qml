@@ -5,6 +5,8 @@ import QtQuick.Layouts
 ColumnLayout {
     id: root
     spacing: 0
+    implicitWidth: 960
+    implicitHeight: 560
 
     // The native WW.WaywallenControl and Workshop UI live in
     // WaywallenConfigurationContent.qml, loaded asynchronously below.
@@ -28,6 +30,8 @@ ColumnLayout {
         id: contentLoader
         Layout.fillWidth: true
         Layout.fillHeight: true
+        implicitWidth: root.implicitWidth
+        implicitHeight: root.implicitHeight
         asynchronous: true
 
         Component.onCompleted: setSource(

@@ -7,8 +7,19 @@ import "Plugin/WaywallenDisplayEmbed" as WW
 ColumnLayout {
     id: root
     spacing: Kirigami.Units.largeSpacing
+    implicitWidth: 960
+    implicitHeight: 560
 
     property var host
+    property string libraryFilter: ""
+    property var filteredWallpapers: {
+        const query = root.libraryFilter.trim().toLowerCase();
+        if (!query) return control.wallpapers;
+        return control.wallpapers.filter(function(item) {
+            return String(item.name || "").toLowerCase().includes(query)
+                || String(item.type || "").toLowerCase().includes(query);
+        });
+    }
 
     property int selectedTab: 0
     property string _probeError: ""
@@ -95,32 +106,30 @@ ColumnLayout {
         Layout.fillHeight: true
         currentIndex: root.selectedTab
 
-        QQC2.ScrollView {
-            clip: true
+        ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            spacing: Kirigami.Units.mediumSpacing
 
-            ColumnLayout {
-                width: parent.width
-                spacing: Kirigami.Units.mediumSpacing
-
-                RowLayout {
+            RowLayout {
+                Layout.fillWidth: true
+                QQC2.Label {
                     Layout.fillWidth: true
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        text: control.connected
-                              ? "Service connected"
-                              : "Connecting to the background service…"
-                        color: control.connected ? Kirigami.Theme.positiveTextColor
-                                                 : Kirigami.Theme.neutralTextColor
-                    }
-                    QQC2.Button {
-                        text: "Refresh"
-                        enabled: control.connected && !control.busy
-                        onClicked: control.refresh()
-                    }
+                    text: control.connected
+                          ? "Service connected"
+                          : "Connecting to the background service…"
+                    color: control.connected ? Kirigami.Theme.positiveTextColor
+                                             : Kirigami.Theme.neutralTextColor
                 }
+                QQC2.Button {
+                    text: "Refresh"
+                    enabled: control.connected && !control.busy
+                    onClicked: control.refresh()
+                }
+            }
 
+            RowLayout {
+                Layout.fillWidth: true
                 QQC2.Label {
                     Layout.fillWidth: true
                     visible: control.libraries.length > 0
@@ -129,231 +138,310 @@ ColumnLayout {
                           : control.libraries.length + " Steam libraries found"
                     elide: Text.ElideMiddle
                 }
-
                 QQC2.ComboBox {
                     id: targetSelector
-                    Layout.fillWidth: true
+                    Layout.preferredWidth: 280
                     model: root.targetModel
                     textRole: "label"
                     valueRole: "id"
                 }
+            }
 
-                QQC2.Label {
-                    visible: control.wallpapers.length === 0
+            RowLayout {
+                Layout.fillWidth: true
+                QQC2.TextField {
                     Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    text: control.connected
-                          ? "No local wallpapers were found. Make sure Wallpaper Engine is installed through Steam, then click Refresh."
-                          : "The Waywallen service is not available yet. It will reconnect automatically."
+                    placeholderText: "Filter wallpapers…"
+                    clearButtonEnabled: true
+                    text: root.libraryFilter
+                    onTextChanged: root.libraryFilter = text
                 }
+                QQC2.Label {
+                    text: root.filteredWallpapers.length + " wallpapers"
+                    opacity: 0.7
+                }
+            }
 
-                ListView {
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: control.wallpapers.length === 0
+                wrapMode: Text.Wrap
+                text: control.connected
+                      ? "No local wallpapers were found. Make sure Wallpaper Engine is installed through Steam, then click Refresh."
+                      : "The Waywallen service is not available yet. It will reconnect automatically."
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: Kirigami.Units.largeSpacing
+
+                GridView {
                     id: localWallpapers
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.min(contentHeight, 330)
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: 360
                     clip: true
-                    spacing: Kirigami.Units.smallSpacing
-                    model: control.wallpapers
+                    cellWidth: Math.max(200, Math.min(290,
+                        width / Math.max(1, Math.floor(width / 240))))
+                    cellHeight: 184
+                    model: root.filteredWallpapers
+                    currentIndex: -1
+                    boundsBehavior: Flickable.StopAtBounds
 
-                    delegate: QQC2.Frame {
-                        width: ListView.view.width
-                        implicitHeight: 104
+                    delegate: QQC2.ItemDelegate {
+                        width: localWallpapers.cellWidth - Kirigami.Units.smallSpacing
+                        height: localWallpapers.cellHeight - Kirigami.Units.smallSpacing
                         padding: Kirigami.Units.smallSpacing
+                        highlighted: String(control.selectedWallpaper.id || "") === String(modelData.id)
+                        onClicked: control.loadWallpaper(String(modelData.id))
 
-                        RowLayout {
-                            anchors.fill: parent
-                            spacing: Kirigami.Units.mediumSpacing
+                        contentItem: ColumnLayout {
+                            spacing: Kirigami.Units.smallSpacing
 
-                            QQC2.Label {
-                                Layout.preferredWidth: 34
-                                text: modelData.type === "scene" ? "3D" :
-                                      modelData.type === "video" ? "▶" : "WEB"
-                                horizontalAlignment: Text.AlignHCenter
-                            }
-
-                            Image {
-                                Layout.preferredWidth: 116
-                                Layout.preferredHeight: 82
-                                source: modelData.preview
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                cache: true
-                            }
-
-                            ColumnLayout {
+                            Item {
                                 Layout.fillWidth: true
-                                spacing: 2
-                                QQC2.Label {
-                                    Layout.fillWidth: true
-                                    text: modelData.name
-                                    elide: Text.ElideRight
-                                    font.bold: true
+                                Layout.preferredHeight: 108
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: Kirigami.Theme.alternateBackgroundColor
+                                    radius: Kirigami.Units.smallSpacing
+                                }
+                                Image {
+                                    anchors.fill: parent
+                                    source: modelData.preview || ""
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    cache: true
+                                    visible: source.toString().length > 0
                                 }
                                 QQC2.Label {
+                                    anchors.centerIn: parent
+                                    visible: !modelData.preview
+                                    text: modelData.type === "scene" ? "3D" :
+                                          modelData.type === "video" ? "VIDEO" : "WEB"
+                                    opacity: 0.65
+                                }
+                            }
+
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: modelData.name
+                                elide: Text.ElideRight
+                                font.bold: true
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                QQC2.Label {
                                     Layout.fillWidth: true
-                                    text: modelData.type + (modelData.width > 0
-                                          ? " · " + modelData.width + "×" + modelData.height : "")
+                                    text: modelData.type
                                     opacity: 0.7
                                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                                 }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    QQC2.Button {
-                                        text: "Apply"
-                                        enabled: control.connected
-                                        onClicked: root.applyWallpaper(modelData.id)
-                                    }
-                                    QQC2.Button {
-                                        text: "Properties"
-                                        onClicked: control.loadWallpaper(modelData.id)
-                                    }
+                                QQC2.Button {
+                                    text: "Apply"
+                                    enabled: control.connected
+                                    onClicked: root.applyWallpaper(String(modelData.id))
                                 }
                             }
                         }
                     }
+
+                    QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
                 }
 
-                Kirigami.Separator {
-                    Layout.fillWidth: true
-                    visible: control.selectedWallpaper.id !== undefined
-                }
+                QQC2.ScrollView {
+                    Layout.preferredWidth: 340
+                    Layout.minimumWidth: 280
+                    Layout.fillHeight: true
+                    clip: true
 
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: control.selectedWallpaper.id !== undefined
-                    spacing: Kirigami.Units.smallSpacing
+                    ColumnLayout {
+                        width: parent.width
+                        spacing: Kirigami.Units.mediumSpacing
 
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        text: "Properties · " + (control.selectedWallpaper.name || "")
-                        font.bold: true
-                        font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.1
-                        wrapMode: Text.Wrap
-                    }
-
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        visible: control.selectedWallpaper.schemaAvailable === false ||
-                                 (control.selectedWallpaper.properties || []).length === 0
-                        opacity: 0.7
-                        wrapMode: Text.Wrap
-                        text: "This wallpaper does not expose editable properties."
-                    }
-
-                    Repeater {
-                        model: control.selectedWallpaper.properties || []
-
-                        delegate: Loader {
+                        QQC2.Label {
                             Layout.fillWidth: true
-                            sourceComponent: {
-                                if ((modelData.options && modelData.options.length > 0) ||
-                                    (modelData.choices && modelData.choices.length > 0))
-                                    return choiceEditor;
-                                if (modelData.type === "bool")
-                                    return boolEditor;
-                                if (modelData.type === "slider" || modelData.type === "number")
-                                    return sliderEditor;
-                                return textEditor;
-                            }
+                            visible: control.selectedWallpaper.id === undefined
+                            text: "Select a wallpaper to view its details and properties."
+                            opacity: 0.7
+                            wrapMode: Text.Wrap
+                        }
 
-                            Component {
-                                id: boolEditor
-                                QQC2.CheckBox {
-                                    text: root.propertyLabel(modelData.text)
-                                    checked: Boolean(modelData.value)
-                                    onToggled: control.setWallpaperProperty(
-                                                   control.selectedWallpaper.id,
-                                                   modelData.key, checked)
+                        Image {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 190
+                            source: control.selectedWallpaper.preview || ""
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                            visible: control.selectedWallpaper.id !== undefined
+                        }
+
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: control.selectedWallpaper.id !== undefined
+                            text: control.selectedWallpaper.name || ""
+                            font.bold: true
+                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.15
+                            wrapMode: Text.Wrap
+                        }
+
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: control.selectedWallpaper.id !== undefined
+                            text: (control.selectedWallpaper.type || "")
+                                  + (control.selectedWallpaper.width > 0
+                                     ? " · " + control.selectedWallpaper.width
+                                       + "×" + control.selectedWallpaper.height : "")
+                            opacity: 0.7
+                        }
+
+                        QQC2.Button {
+                            Layout.fillWidth: true
+                            visible: control.selectedWallpaper.id !== undefined
+                            text: "Apply wallpaper"
+                            enabled: control.connected
+                            onClicked: root.applyWallpaper(String(control.selectedWallpaper.id))
+                        }
+
+                        Kirigami.Separator {
+                            Layout.fillWidth: true
+                            visible: control.selectedWallpaper.id !== undefined
+                        }
+
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: control.selectedWallpaper.id !== undefined
+                            text: "Wallpaper properties"
+                            font.bold: true
+                        }
+
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: control.selectedWallpaper.schemaAvailable === false ||
+                                     (control.selectedWallpaper.properties || []).length === 0
+                            opacity: 0.7
+                            wrapMode: Text.Wrap
+                            text: "This wallpaper does not expose editable properties."
+                        }
+
+                        Repeater {
+                            model: control.selectedWallpaper.properties || []
+
+                            delegate: Loader {
+                                Layout.fillWidth: true
+                                sourceComponent: {
+                                    if ((modelData.options && modelData.options.length > 0) ||
+                                        (modelData.choices && modelData.choices.length > 0))
+                                        return choiceEditor;
+                                    if (modelData.type === "bool")
+                                        return boolEditor;
+                                    if (modelData.type === "slider" || modelData.type === "number")
+                                        return sliderEditor;
+                                    return textEditor;
                                 }
-                            }
 
-                            Component {
-                                id: sliderEditor
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 0
-                                    RowLayout {
+                                Component {
+                                    id: boolEditor
+                                    QQC2.CheckBox {
+                                        text: root.propertyLabel(modelData.text)
+                                        checked: Boolean(modelData.value)
+                                        onToggled: control.setWallpaperProperty(
+                                                       control.selectedWallpaper.id,
+                                                       modelData.key, checked)
+                                    }
+                                }
+
+                                Component {
+                                    id: sliderEditor
+                                    ColumnLayout {
                                         Layout.fillWidth: true
-                                        QQC2.Label {
+                                        spacing: 0
+                                        RowLayout {
                                             Layout.fillWidth: true
-                                            text: root.propertyLabel(modelData.text)
+                                            QQC2.Label {
+                                                Layout.fillWidth: true
+                                                text: root.propertyLabel(modelData.text)
+                                            }
+                                            QQC2.Label {
+                                                text: Number(modelData.value).toLocaleString()
+                                                       + (modelData.suffix || "")
+                                            }
                                         }
-                                        QQC2.Label {
-                                            text: Number(modelData.value).toLocaleString()
-                                                   + (modelData.suffix || "")
-                                        }
-                                    }
-                                    QQC2.Slider {
-                                        Layout.fillWidth: true
-                                        from: modelData.min !== undefined ? Number(modelData.min) : 0
-                                        to: modelData.max !== undefined ? Number(modelData.max) : 100
-                                        stepSize: modelData.step !== undefined
-                                                  ? Math.max(0.001, Number(modelData.step)) : 1
-                                        value: modelData.value !== undefined ? Number(modelData.value) : 0
-                                        onPressedChanged: {
-                                            if (!pressed)
-                                                control.setWallpaperProperty(
-                                                    control.selectedWallpaper.id,
-                                                    modelData.key, value);
-                                        }
-                                    }
-                                }
-                            }
-
-                            Component {
-                                id: choiceEditor
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    QQC2.Label { text: root.propertyLabel(modelData.text) }
-                                    QQC2.ComboBox {
-                                        Layout.fillWidth: true
-                                        readonly property bool hasOptions:
-                                            modelData.options && modelData.options.length > 0
-                                        model: hasOptions ? modelData.options : modelData.choices
-                                        textRole: hasOptions ? "label" : ""
-                                        valueRole: hasOptions ? "value" : ""
-                                        Component.onCompleted: {
-                                            const index = hasOptions
-                                                ? indexOfValue(modelData.value)
-                                                : model.indexOf(modelData.value);
-                                            if (index >= 0) currentIndex = index;
-                                        }
-                                        onActivated: control.setWallpaperPropertyString(
-                                                         control.selectedWallpaper.id,
-                                                         modelData.key,
-                                                         hasOptions ? String(currentValue) : currentText)
-                                    }
-                                }
-                            }
-
-                            Component {
-                                id: textEditor
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    QQC2.Label { text: modelData.text }
-                                    QQC2.TextField {
-                                        Layout.fillWidth: true
-                                        text: modelData.value === undefined
-                                              ? "" : String(modelData.value)
-                                        onAccepted: control.setWallpaperPropertyString(
+                                        QQC2.Slider {
+                                            Layout.fillWidth: true
+                                            from: modelData.min !== undefined ? Number(modelData.min) : 0
+                                            to: modelData.max !== undefined ? Number(modelData.max) : 100
+                                            stepSize: modelData.step !== undefined
+                                                      ? Math.max(0.001, Number(modelData.step)) : 1
+                                            value: modelData.value !== undefined ? Number(modelData.value) : 0
+                                            onPressedChanged: {
+                                                if (!pressed)
+                                                    control.setWallpaperProperty(
                                                         control.selectedWallpaper.id,
-                                                        modelData.key, text)
-                                        onEditingFinished: control.setWallpaperPropertyString(
-                                                               control.selectedWallpaper.id,
-                                                               modelData.key, text)
+                                                        modelData.key, value);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Component {
+                                    id: choiceEditor
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        QQC2.Label { text: root.propertyLabel(modelData.text) }
+                                        QQC2.ComboBox {
+                                            Layout.fillWidth: true
+                                            readonly property bool hasOptions:
+                                                modelData.options && modelData.options.length > 0
+                                            model: hasOptions ? modelData.options : modelData.choices
+                                            textRole: hasOptions ? "label" : ""
+                                            valueRole: hasOptions ? "value" : ""
+                                            Component.onCompleted: {
+                                                const index = hasOptions
+                                                    ? indexOfValue(modelData.value)
+                                                    : model.indexOf(modelData.value);
+                                                if (index >= 0) currentIndex = index;
+                                            }
+                                            onActivated: control.setWallpaperPropertyString(
+                                                             control.selectedWallpaper.id,
+                                                             modelData.key,
+                                                             hasOptions ? String(currentValue) : currentText)
+                                        }
+                                    }
+                                }
+
+                                Component {
+                                    id: textEditor
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        QQC2.Label { text: root.propertyLabel(modelData.text) }
+                                        QQC2.TextField {
+                                            Layout.fillWidth: true
+                                            text: modelData.value === undefined
+                                                  ? "" : String(modelData.value)
+                                            onAccepted: control.setWallpaperPropertyString(
+                                                            control.selectedWallpaper.id,
+                                                            modelData.key, text)
+                                            onEditingFinished: control.setWallpaperPropertyString(
+                                                                   control.selectedWallpaper.id,
+                                                                   modelData.key, text)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                Kirigami.InlineMessage {
-                    Layout.fillWidth: true
-                    visible: control.error.length > 0
-                    type: Kirigami.MessageType.Error
-                    text: control.error
-                }
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: control.error.length > 0
+                type: Kirigami.MessageType.Error
+                text: control.error
             }
         }
 

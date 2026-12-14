@@ -128,7 +128,6 @@ private:
     bool m_scanRequested {};
     QString m_error;
     QString m_sourceId { QStringLiteral("wallpaper_engine") };
-    QString m_pluginId { QStringLiteral("org.waywallen.open-wallpaper-engine") };
     QString m_selectedWallpaperId;
     QString m_loginSessionId;
     QString m_qrImage;

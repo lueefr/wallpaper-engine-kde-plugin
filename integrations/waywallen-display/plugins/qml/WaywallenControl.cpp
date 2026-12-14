@@ -414,12 +414,12 @@ void WaywallenControl::subscribeWorkshopItem(const QString& itemId, bool subscri
 }
 
 void WaywallenControl::beginSteamLogin() {
-    if (m_pluginId.isEmpty()) {
+    if (m_sourceId.isEmpty()) {
         setError(tr("The Open Wallpaper Engine source was not found."));
         return;
     }
     QByteArray body;
-    appendString(body, 1, m_pluginId);
+    appendString(body, 1, m_sourceId);
     appendString(body, 2, QStringLiteral("steam_sign_in"));
     sendRequest(69, body, QStringLiteral("plugin_action:steam_sign_in"));
     m_loginStatus = tr("Waiting for Steam QR code…");
@@ -427,9 +427,9 @@ void WaywallenControl::beginSteamLogin() {
 }
 
 void WaywallenControl::signOutSteam() {
-    if (m_pluginId.isEmpty()) return;
+    if (m_sourceId.isEmpty()) return;
     QByteArray body;
-    appendString(body, 1, m_pluginId);
+    appendString(body, 1, m_sourceId);
     appendString(body, 2, QStringLiteral("steam_sign_out"));
     sendRequest(69, body, QStringLiteral("plugin_action:steam_sign_out"));
 }
@@ -726,7 +726,6 @@ void WaywallenControl::handleRemoteAvailability(const QByteArray& payload) {
             name.contains(QStringLiteral("Wallpaper Engine"), Qt::CaseInsensitive);
         if (isOweSource) {
             if (!id.isEmpty()) m_sourceId = id;
-            if (!ownerPluginId.isEmpty()) m_pluginId = ownerPluginId;
         }
     }
 }
