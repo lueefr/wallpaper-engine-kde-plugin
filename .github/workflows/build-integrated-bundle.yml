@@ -356,10 +356,10 @@ jobs:
           set -euo pipefail
           package="$(find build -maxdepth 1 -type f -name 'waywallen-kde-*.zip' -print -quit)"
           test -n "$package"
-          unzip -Z1 "$package" | grep -q 'org.waywallen.kde/contents/ui/config.qml'
-          unzip -Z1 "$package" | grep -q 'org.waywallen.kde/contents/ui/Plugin/WaywallenDisplayEmbed/libwaywallen-display-qml.so'
-          unzip -p "$package" org.waywallen.kde/contents/ui/config.qml | grep -q 'WW.WaywallenControl'
-          unzip -p "$package" org.waywallen.kde/contents/ui/config.qml | grep -q 'Workshop'
+          unzip -Z1 "$package" | grep -q 'com.github.catsout.wallpaperEngineKde/contents/ui/config.qml'
+          unzip -Z1 "$package" | grep -q 'com.github.catsout.wallpaperEngineKde/contents/ui/Plugin/WaywallenDisplayEmbed/libwaywallen-display-qml.so'
+          unzip -p "$package" com.github.catsout.wallpaperEngineKde/contents/ui/config.qml | grep -q 'WW.WaywallenControl'
+          unzip -p "$package" com.github.catsout.wallpaperEngineKde/contents/ui/config.qml | grep -q 'Workshop'
 
       - name: Upload integrated KDE package
         uses: actions/upload-artifact@v4

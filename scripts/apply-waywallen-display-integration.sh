@@ -67,9 +67,32 @@ shutil.copy2(
     display / "extensions/kde/package/contents/ui/config.qml",
 )
 
+# Keep the package ID used by the original Wallpaper Engine for KDE
+# provider so kpackagetool6 upgrades it instead of adding a second entry.
+package_id = "com.github.catsout.wallpaperEngineKde"
+for path in (
+    display / "CMakeLists.txt",
+    display / "plugins/qml/CMakeLists.txt",
+):
+    content = path.read_text(encoding="utf-8")
+    content, path_count = content.replace("org.waywallen.kde/", package_id + "/"), content.count(
+        "org.waywallen.kde/"
+    )
+    if path_count == 0:
+        raise SystemExit(f"No KDE package paths found to migrate in {path}")
+    if path.name == "CMakeLists.txt":
+        content, root_count = content.replace(
+            "DESTINATION org.waywallen.kde",
+            f"DESTINATION {package_id}",
+        ), content.count("DESTINATION org.waywallen.kde")
+        if root_count < 2:
+            raise SystemExit("The upstream KDE package/install destinations changed.")
+    path.write_text(content, encoding="utf-8")
+
 metadata_path = display / "extensions/kde/package/metadata.json"
 metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
 plugin = metadata.setdefault("KPlugin", {})
+plugin["Id"] = package_id
 plugin["Name"] = "Wallpaper Engine for KDE"
 plugin["Description"] = (
     "Wallpaper Engine scenes, web wallpapers and Steam Workshop in KDE Plasma"
@@ -82,6 +105,11 @@ metadata_path.write_text(
 
 if "Qt6::WebSockets" not in cmake:
     raise SystemExit("Qt WebSockets não foi adicionado ao módulo.")
+if plugin.get("Id") != package_id:
+    raise SystemExit("O ID legado do pacote Plasma não foi preservado.")
+for path in (display / "CMakeLists.txt", display / "plugins/qml/CMakeLists.txt"):
+    if "org.waywallen.kde/contents/" in path.read_text(encoding="utf-8"):
+        raise SystemExit(f"Um caminho do pacote ainda usa o ID antigo: {path}")
 if not (display / "plugins/qml/WaywallenControl.cpp").is_file():
     raise SystemExit("O cliente de controle não foi copiado.")
 print("Painel integrado do Plasma e cliente WebSocket instalados na árvore de build.")

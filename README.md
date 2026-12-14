@@ -36,7 +36,7 @@ O processo Waywallen é instalado como serviço systemd de usuário e executado 
 waywallen --no-ui --no-tray --ws-port=49273
 ~~~
 
-O instalador não cria um atalho para Waywallen nem registra uma aplicação gráfica de inicialização. Para usar o plugin, abra **Configurações do sistema → Papel de parede** e escolha **Wallpaper Engine for KDE**. Reinicie a sessão do Plasma se a página ainda não aparecer após a instalação.
+O pacote Plasma reutiliza o ID `com.github.catsout.wallpaperEngineKde` do provedor clássico: a instalação atualiza a entrada existente em vez de adicionar um segundo provedor. O instalador não cria um atalho para Waywallen nem registra uma aplicação gráfica de inicialização. Para usar o plugin, abra **Configurações do sistema → Papel de parede** e escolha **Wallpaper Engine for KDE**. Reinicie a sessão do Plasma se a página ainda não aparecer após a instalação.
 
 ## Interface dentro do KDE Plasma
 

@@ -4,7 +4,7 @@ umask 077
 
 readonly REPOSITORY="lueefr/wallpaper-engine-kde-plugin"
 readonly RELEASE_TAG="integrated-nightly"
-readonly KDE_PACKAGE_ID="org.waywallen.kde"
+readonly KDE_PACKAGE_ID="com.github.catsout.wallpaperEngineKde"
 readonly OWE_PLUGIN_ID="org.waywallen.open-wallpaper-engine"
 readonly CONTROL_PORT="49273"
 
