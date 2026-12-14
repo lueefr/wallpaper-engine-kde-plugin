@@ -263,6 +263,12 @@ jobs:
           ! grep -F 'Plugin/WaywallenDisplayEmbed' waywallen-display/extensions/kde/package/contents/ui/config.qml
           grep -F 'WW.WaywallenControl' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'implicitWidth: 960' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'source: Qt.resolvedUrl("WaywallenConfigurationContent.qml")' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'asynchronous: false' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'Layout.minimumWidth: 640' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          ! grep -F 'implicitWidth: root.implicitWidth' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          ! grep -F 'Component.onCompleted: setSource(' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'onLoaded:' waywallen-display/extensions/kde/package/contents/ui/config.qml
           grep -F 'implicitWidth: 960' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'GridView {' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           ! grep -F 'indisponível' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml

@@ -30,14 +30,21 @@ ColumnLayout {
         id: contentLoader
         Layout.fillWidth: true
         Layout.fillHeight: true
-        implicitWidth: root.implicitWidth
-        implicitHeight: root.implicitHeight
-        asynchronous: true
+        Layout.minimumWidth: 640
+        Layout.minimumHeight: 480
+        asynchronous: false
+        source: Qt.resolvedUrl("WaywallenConfigurationContent.qml")
 
-        Component.onCompleted: setSource(
-            Qt.resolvedUrl("WaywallenConfigurationContent.qml"),
-            { "host": root }
-        )
+        onLoaded: {
+            if (item)
+                item.host = root;
+        }
+
+        onStatusChanged: {
+            if (status === Loader.Error)
+                console.error("Wallpaper Engine configuration QML failed to load: "
+                              + source + "\n" + contentLoader.item);
+        }
     }
 
     Connections {
@@ -49,8 +56,10 @@ ColumnLayout {
 
     QQC2.Label {
         Layout.fillWidth: true
+        Layout.fillHeight: true
         visible: contentLoader.status === Loader.Error
         wrapMode: Text.Wrap
-        text: "The Wallpaper Engine settings panel could not be loaded. Check the System Settings log for QML errors."
+        color: "tomato"
+        text: "Wallpaper Engine settings could not be loaded. Check the QML error above or in the System Settings log."
     }
 }
