@@ -90,7 +90,7 @@ if "tools.pkg-config.executable=" in source:
 # Retry only transient registry and network failures from Lito. Compiler,
 # package graph and source errors fail immediately instead of being hidden.
 retry_anchor = 'fail() {'
-retry_end = source.find('\\n', source.find(retry_anchor))
+retry_end = source.find(chr(10), source.find(retry_anchor))
 if retry_end < 0:
     raise SystemExit("Could not find the Lito build script error handler.")
 retry_function = "lito_retry() {\n    local max_attempts=\"${LITO_INSTALL_RETRIES:-5}\"\n    local attempt=1\n    local delay=5\n    local status=0\n    local log_file\n\n    if ! [[ \"$max_attempts\" =~ ^[1-9][0-9]*$ ]]; then\n        max_attempts=5\n    fi\n\n    while true; do\n        log_file=\"$(mktemp)\"\n        if \"$@\" 2>&1 | tee \"$log_file\"; then\n            rm -f \"$log_file\"\n            return 0\n        else\n            status=\"${PIPESTATUS[0]}\"\n        fi\n\n        if grep -Eiq 'curl exit code 28|SSL connection timeout|timed out|temporary failure in name resolution|connection reset by peer|HTTP (429|5[0-9]{2})' \"$log_file\"; then\n            if (( attempt < max_attempts )); then\n                printf 'Lito registry/network request failed (attempt %d/%d); retrying in %ds.\\n' \"$attempt\" \"$max_attempts\" \"$delay\" >&2\n                rm -f \"$log_file\"\n                sleep \"$delay\"\n                delay=$((delay < 30 ? delay * 2 : 30))\n                ((attempt += 1))\n                continue\n            fi\n        else\n            printf 'Lito failed for a non-retryable reason (exit %d).\\n' \"$status\" >&2\n        fi\n\n        rm -f \"$log_file\"\n        return \"$status\"\n    done\n}\n"

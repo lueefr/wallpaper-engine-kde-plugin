@@ -219,6 +219,10 @@ jobs:
           grep -F 'waywallen.wallpaper_volume' open-wallpaper-engine/cli/scene/src/waywallen.cpp
           grep -F 'tools.pkg-config.executable=' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
           grep -F 'apply-waywallen-video-fallback.sh' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'lito_retry() {' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'lito_retry "$LITO_BIN" -C "$WAYWALLEN_SRC" install' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'lito_retry env OWE_WAYWALLEN_PLUGIN_BUNDLE_LAYOUT=ON "$LITO_BIN" install' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'LITO_INSTALL_RETRIES: "5"' distribution/.github/workflows/build-integrated-bundle.yml
           grep -F 'clangdev=22' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
           grep -F 'libcxxabi=20.1.8' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
           grep -F 'libunwind=1.8.3' open-wallpaper-engine/scripts/build_waywallen_plugin.sh

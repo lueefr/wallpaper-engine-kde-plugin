@@ -391,6 +391,8 @@ jobs:
       - name: Build OWE against the matching Waywallen bridge
         if: steps.owe-cache.outputs.cache-hit != 'true'
         working-directory: open-wallpaper-engine
+        env:
+          LITO_INSTALL_RETRIES: "5"
         run: bash ./scripts/build_waywallen_plugin.sh
 
       - name: Bundle the Waywallen video renderer and relocatable shared libraries
