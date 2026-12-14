@@ -139,6 +139,9 @@ jobs:
           if any(item["path"] != "build/compat/rstd" for item in packages.values()):
               raise SystemExit("RSTD packages must resolve from one shared local workspace.")
 
+          root_manifest = tomllib.loads((root / "build/compat/rstd/lito.toml").read_text(encoding="utf-8"))
+          if root_manifest["workspace"]["package"]["version"] != "0.1.19":
+              raise SystemExit("The local RSTD source must be version 0.1.19.")
           manifest = tomllib.loads(
               (root / "build/compat/rstd/src/std/lito.toml").read_text(encoding="utf-8")
           )
@@ -148,7 +151,12 @@ jobs:
           ]
           if len(linux) != 1 or linux[0].get("usage", {}).get("threads") is not True:
               raise SystemExit("rstd-std must declare POSIX threads for Linux and Android.")
-          print("Verified RSTD 0.1.18 POSIX-thread metadata and unified local package source.")
+          fs_api = (root / "build/compat/rstd/src/std/src/fs/mod.cppm").read_text(encoding="utf-8")
+          if "auto nofollow(bool value)" not in fs_api:
+              raise SystemExit("RSTD 0.1.19 must provide OpenOptions::nofollow.")
+          if "auto entries() const -> FsResult<DirEntries>" not in fs_api:
+              raise SystemExit("RSTD 0.1.19 must provide Dir::entries.")
+          print("Verified RSTD 0.1.19 filesystem APIs, POSIX-thread metadata and unified local package source.")
           PY
 
       - name: Apply the OWE legacy Scene controls

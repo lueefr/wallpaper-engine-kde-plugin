@@ -33,10 +33,10 @@ git -C "$waywallen_dir" diff --check
 grep -Fq 'liimage = { version = "0.1.0" }' "$manifest" \
     || fail "a correção de liimage não foi aplicada"
 
-# rstd-std 0.1.18 uses POSIX threads but omitted usage.threads on Linux.
+# rstd-std 0.1.19 uses POSIX threads but omitted usage.threads on Linux.
 # Patch the exact locked source revision and route every RSTD package through
 # that same workspace so no duplicate registry/path package identities appear.
-readonly RSTD_COMMIT="f719d844b2de960ef51011e52e0c03e14c49f634"
+readonly RSTD_COMMIT="5f79a117ba6af41dcde67c02bec8a750a5ca2b8c"
 readonly RSTD_PACKAGES=(
     rstd-alloc rstd-argparse rstd-basic rstd-bench rstd-core rstd-cppstd
     rstd-dlopn rstd-json rstd-log rstd-macro rstd-nostd rstd-parse
@@ -54,14 +54,19 @@ fi
 git -C "$rstd_dir" fetch --depth=1 origin "$RSTD_COMMIT"
 git -C "$rstd_dir" checkout --force --detach "$RSTD_COMMIT"
 [[ "$(git -C "$rstd_dir" rev-parse HEAD)" == "$RSTD_COMMIT" ]] \
-    || fail "a revisão RSTD não corresponde à versão bloqueada 0.1.18"
+    || fail "a revisão RSTD não corresponde à versão bloqueada 0.1.19"
 
 rstd_root="$rstd_dir/lito.toml"
 rstd_manifest="$rstd_dir/src/std/lito.toml"
-[[ -f "$rstd_root" && -f "$rstd_manifest" ]] \
-    || fail "workspace RSTD 0.1.18 incompleto"
-grep -Fq 'version = "0.1.18"' "$rstd_root" \
-    || fail "a revisão RSTD não declara a versão 0.1.18"
+rstd_fs_api="$rstd_dir/src/std/src/fs/mod.cppm"
+[[ -f "$rstd_root" && -f "$rstd_manifest" && -f "$rstd_fs_api" ]] \
+    || fail "workspace RSTD 0.1.19 incompleto"
+grep -Fq 'version = "0.1.19"' "$rstd_root" \
+    || fail "a revisão RSTD não declara a versão 0.1.19"
+grep -Fq 'auto nofollow(bool value)' "$rstd_fs_api" \
+    || fail "RSTD 0.1.19 não contém OpenOptions::nofollow"
+grep -Fq 'auto entries() const -> FsResult<DirEntries>' "$rstd_fs_api" \
+    || fail "RSTD 0.1.19 não contém Dir::entries"
 
 python3 - "$rstd_manifest" <<'PY'
 import pathlib
@@ -83,7 +88,7 @@ system-libraries = ["ntdll"]
 
 if linux_threads not in source:
     if windows_block not in source:
-        raise SystemExit("RSTD 0.1.18 manifest changed; cannot safely add POSIX thread usage.")
+        raise SystemExit("RSTD 0.1.19 manifest changed; cannot safely add POSIX thread usage.")
     source = source.replace(windows_block, linux_threads + windows_block, 1)
 
 path.write_text(source, encoding="utf-8")
