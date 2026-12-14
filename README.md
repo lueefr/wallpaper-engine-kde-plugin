@@ -99,3 +99,8 @@ Projetos upstream:
 - [Open Wallpaper Engine](https://github.com/waywallen/open-wallpaper-engine)
 
 A implementação clássica, que carregava o renderer no processo Plasma, permanece arquivada em [OLD-README.md](OLD-README.md) apenas para referência.
+
+
+## Cache de compilação incremental
+
+Os builds de Waywallen, Open Wallpaper Engine e do pacote KDE mantêm caches independentes por arquitetura no GitHub Actions. As chaves são calculadas antes das etapas que modificam os checkouts e o mesmo valor é usado para restaurar e salvar o cache. Quando as entradas de um componente permanecem iguais, o workflow reutiliza o artefato final validado e pula a compilação; alterações em um componente não invalidam os outros dois. Os caches só são gravados depois que o build, a validação e o upload do respectivo artefato terminam com sucesso.
