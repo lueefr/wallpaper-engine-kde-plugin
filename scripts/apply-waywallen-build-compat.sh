@@ -81,13 +81,10 @@ condition = 'target.os == "windows"'
 system-libraries = ["ntdll"]
 """
 
-if 'condition = \'target.os == "linux" || target.os == "android"\'' in source:
-    if 'threads = true' not in source:
-        raise SystemExit("RSTD Linux/Android usage block exists without threads = true.")
-elif windows_block in source:
+if linux_threads not in source:
+    if windows_block not in source:
+        raise SystemExit("RSTD 0.1.18 manifest changed; cannot safely add POSIX thread usage.")
     source = source.replace(windows_block, linux_threads + windows_block, 1)
-else:
-    raise SystemExit("RSTD 0.1.18 manifest changed; cannot safely add POSIX thread usage.")
 
 path.write_text(source, encoding="utf-8")
 PY
