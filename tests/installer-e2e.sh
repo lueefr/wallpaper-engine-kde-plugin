@@ -1,4 +1,4 @@
-#!/bin/env bash
+#!/usr/bin/env bash
 set -Eeuo pipefail
 
 repo_root="$(cd -- "$(dirname -- "$0")/.." && pwd -P)"
@@ -35,7 +35,7 @@ bus.close()
 PY
 
 cat > "$tmp/bin/curl" <<'SH'
-#!/bin/env bash
+#!/usr/bin/env bash
 set -Eeuo pipefail
 
 url=""
@@ -92,12 +92,12 @@ cp "$source" "$output"
 SH
 
 cat > "$tmp/bin/plasmashell" <<'SH'
-#!/bin/env bash
+#!/usr/bin/env bash
 printf 'plasmashell 6.6.5\n'
 SH
 
 cat > "$tmp/bin/kpackagetool6" <<'SH'
-#!/bin/env bash
+#!/usr/bin/env bash
 set -Eeuo pipefail
 
 if [[ " $* " == *" --list "* ]]; then
@@ -113,7 +113,7 @@ printf 'kpackagetool6 %s\n' "$*" >> "$TEST_COMMAND_LOG"
 SH
 
 cat > "$tmp/bin/systemctl" <<'SH'
-#!/bin/env bash
+#!/usr/bin/env bash
 set -Eeuo pipefail
 
 printf 'systemctl %s\n' "$*" >> "$TEST_COMMAND_LOG"
@@ -123,7 +123,7 @@ fi
 SH
 
 cat > "$tmp/bin/busctl" <<'SH'
-#!/bin/env bash
+#!/usr/bin/env bash
 if [[ "$1" == "--user" && "$2" == "status" ]]; then
     exit 1
 fi
@@ -149,10 +149,10 @@ import tarfile
 
 runtime = root / "waywallen-runtime-test-x86_64.tar.gz"
 runtime_files = {
-    "waywallen-runtime/waywallen-launcher": b"#!/bin/env bash\nexec \"$(dirname \"$0\")/bin/waywallen\" \"$@\"\n",
-    "waywallen-runtime/bin/waywallen": b"#!/bin/env bash\nexit 0\n",
-    "waywallen-runtime/bin/waywallen-layer-shell": b"#!/bin/env bash\nexit 0\n",
-    "waywallen-runtime/bin/waywallen-x11": b"#!/bin/env bash\nexit 0\n",
+    "waywallen-runtime/waywallen-launcher": b"#!/usr/bin/env bash\nexec \"$(dirname \"$0\")/bin/waywallen\" \"$@\"\n",
+    "waywallen-runtime/bin/waywallen": b"#!/usr/bin/env bash\nexit 0\n",
+    "waywallen-runtime/bin/waywallen-layer-shell": b"#!/usr/bin/env bash\nexit 0\n",
+    "waywallen-runtime/bin/waywallen-x11": b"#!/usr/bin/env bash\nexit 0\n",
 }
 with tarfile.open(runtime, "w:gz") as archive:
     for name, content in runtime_files.items():

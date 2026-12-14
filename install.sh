@@ -279,15 +279,15 @@ PY
 
 tar -xzf "${PACKAGES[waywallen]}" -C "$TEMP_DIR"
 EXTRACTED_RUNTIME_DIR="$TEMP_DIR/waywallen-runtime"
-[[ -x "$EXTRACTED_RUNTIME_DIR/waywallen-launcher" ]] || fail "O pacote nativo não contém AppRun executável."
+[[ -x "$EXTRACTED_RUNTIME_DIR/waywallen-launcher" ]] || fail "O pacote nativo não contém o launcher executável."
 [[ -x "$EXTRACTED_RUNTIME_DIR/bin/waywallen" ]] || fail "O pacote nativo não contém o daemon Waywallen."
 [[ -x "$EXTRACTED_RUNTIME_DIR/bin/waywallen-layer-shell" ]] || fail "O pacote nativo não contém waywallen-layer-shell."
 [[ -x "$EXTRACTED_RUNTIME_DIR/bin/waywallen-x11" ]] || fail "O pacote nativo não contém waywallen-x11."
 
 mkdir -p "$RUNTIME_ROOT"
 mkdir -p "$RUNTIME_ROOT"
-NEW_RUNTIME_DIR="$RUNTIME_ROOT/.waywallen.AppDir.new-$$"
-BACKUP_RUNTIME_DIR="$RUNTIME_ROOT/.waywallen.AppDir.backup-$$"
+NEW_RUNTIME_DIR="$RUNTIME_ROOT/.waywallen-runtime.new-$$"
+BACKUP_RUNTIME_DIR="$RUNTIME_ROOT/.waywallen-runtime.backup-$$"
 rm -rf "$NEW_RUNTIME_DIR" "$BACKUP_RUNTIME_DIR"
 mv "$EXTRACTED_RUNTIME_DIR" "$NEW_RUNTIME_DIR"
 
