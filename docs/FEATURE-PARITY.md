@@ -49,9 +49,17 @@ It extends the Scene renderer's user properties and runtime controls. It must be
    bash /path/to/wallpaper-engine-kde-plugin/scripts/apply-owe-compat.sh "$PWD"
    ```
 
-3. Build the patched OWE plugin following its upstream [BUILD.md](https://github.com/waywallen/open-wallpaper-engine/blob/07621bc70b497b362753063d4afe518139806cc4/BUILD.md), then install that ZIP through Waywallen's **Plugins** page.
+3. Build the patched plugin from the pinned source using the upstream release helper (it installs the bridge, builds the plugin bundle, and writes the ZIP to `dist/`):
 
-The patch script refuses other revisions and dirty working trees. It checks that the patch applies before changing any source files.
+   ```sh
+   ./scripts/build_waywallen_plugin.sh
+   ```
+
+   The script requires the toolchain listed in the pinned [BUILD.md](https://github.com/waywallen/open-wallpaper-engine/blob/07621bc70b497b362753063d4afe518139806cc4/BUILD.md), including Conda, Clang 22, and lito. It fetches the Waywallen bridge from its upstream `main` by default; override `WAYWALLEN_REF` only when intentionally testing a different bridge revision.
+
+4. In Waywallen, open **Plugins**, install the generated `dist/open-wallpaper-engine-*-linux-x86_64.zip`, and restart the renderer/session if Waywallen asks. Do not install the stock v0.4.2 ZIP over this build: that would replace the patched renderer with the upstream one.
+
+The patch script refuses other revisions and dirty working trees. It checks that the patch applies before changing any source files. The upstream build helper then packages the patched renderer; it does not modify the installed Waywallen daemon or the KDE display package.
 
 ## Validation status
 
