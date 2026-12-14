@@ -674,7 +674,7 @@ ColumnLayout {
                     onClicked: root.searchWorkshop(false)
                 }
             }
-            Popup {
+            QQC2.Popup {
                 id: workshopFilterPopup
                 x: Math.max(0, Math.min(root.width - width, workshopFiltersButton.x))
                 y: workshopFiltersButton.y + workshopFiltersButton.height
@@ -683,7 +683,7 @@ ColumnLayout {
                 modal: false
                 focus: true
                 padding: Kirigami.Units.largeSpacing
-                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside
                 contentItem: QQC2.ScrollView {
                     clip: true
                     ColumnLayout {
