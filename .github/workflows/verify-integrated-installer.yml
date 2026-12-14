@@ -311,6 +311,10 @@ jobs:
           ! grep -F 'm_pluginId' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.hpp
           test "$(grep -Fc 'QQC2.ScrollView {' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml)" -ge 3
           ! grep -Eq '^[[:space:]]*ScrollView[[:space:]]*[{]' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'QQC2.Popup {' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          ! grep -Eq '^[[:space:]]*Popup[[:space:]]*[{]' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          ! grep -Eq '^[[:space:]]*Popup\\.CloseOn' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'appendInteger(body, 4, 1);' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
           grep -F 'Workshop' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'property.insert(QStringLiteral("options")' waywallen-display/plugins/qml/WaywallenControl.cpp
