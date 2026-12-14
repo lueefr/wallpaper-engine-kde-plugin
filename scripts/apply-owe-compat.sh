@@ -160,10 +160,9 @@ grep -Fq 'tools.pkg-config.executable=' "$repo_dir/scripts/build_waywallen_plugi
     }
 
 printf 'Applied legacy scene controls and selected the system pkg-config provider.\n'
-grep -Fq 'apply-waywallen-video-fallback.sh' "$repo_dir/scripts/build_waywallen_plugin.sh" \\
-    || {
-        printf 'Could not inject the VA-API fallback after the Waywallen checkout.\\n' >&2
-        exit 1
-    }
+if ! grep -Fq 'apply-waywallen-video-fallback.sh' "$repo_dir/scripts/build_waywallen_plugin.sh"; then
+    printf 'Could not inject the VA-API fallback after the Waywallen checkout.\n' >&2
+    exit 1
+fi
 
 printf 'Review with: git -C %q diff --check && git -C %q diff\n' "$repo_dir" "$repo_dir"
