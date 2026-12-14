@@ -95,9 +95,9 @@ PY
 config_file="$waywallen_dir/lito-config.toml"
 expected_config="$waywallen_dir/build/compat/lito-config.toml"
 {
-    printf '[patch.litocpp]\\n'
+    printf '%s\n' '[patch.litocpp]'
     for package in "${RSTD_PACKAGES[@]}"; do
-        printf '%s = { path = "build/compat/rstd" }\\n' "$package"
+        printf '%s = { path = "build/compat/rstd" }\n' "$package"
     done
 } > "$expected_config"
 
