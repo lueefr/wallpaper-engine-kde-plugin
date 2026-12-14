@@ -405,6 +405,10 @@ else
         || fail "Could not install the Wallpaper Engine for KDE package."
 fi
 
+KDE_QML_PLUGIN="$DATA_HOME/plasma/wallpapers/$KDE_PACKAGE_ID/contents/ui/Plugin/WaywallenDisplayEmbed/libwaywallen-display-qml.so"
+[[ -f "$KDE_QML_PLUGIN" ]] || fail "The embedded Waywallen QML plugin library was not installed."
+chmod 755 "$KDE_QML_PLUGIN" || fail "Could not make the embedded Waywallen QML plugin executable."
+
 info "Configuring the headless renderer service only"
 SERVICE_DIR="$CONFIG_HOME/systemd/user"
 SERVICE_FILE="$SERVICE_DIR/wallpaper-engine-kde.service"

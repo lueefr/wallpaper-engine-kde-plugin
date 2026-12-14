@@ -59,13 +59,15 @@ for name in (
         raise SystemExit(f"Missing integration file: {source_file}")
     shutil.copy2(source_file, display / "plugins/qml" / name)
 
-config_source = source / "extensions/kde/package/contents/ui/config.qml"
-if not config_source.is_file():
-    raise SystemExit("The integrated Plasma configuration was not found.")
-shutil.copy2(
-    config_source,
-    display / "extensions/kde/package/contents/ui/config.qml",
-)
+config_dir = source / "extensions/kde/package/contents/ui"
+for name in ("config.qml", "WaywallenConfigurationContent.qml"):
+    config_source = config_dir / name
+    if not config_source.is_file():
+        raise SystemExit(f"The integrated Plasma configuration file was not found: {name}")
+    shutil.copy2(
+        config_source,
+        display / "extensions/kde/package/contents/ui" / name,
+    )
 
 # Keep the package ID used by the original Wallpaper Engine for KDE
 # provider so kpackagetool6 upgrades it instead of adding a second entry.

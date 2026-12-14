@@ -235,9 +235,12 @@ jobs:
           bash distribution/scripts/apply-waywallen-display-integration.sh "$GITHUB_WORKSPACE/waywallen-display"
           git -C waywallen-display diff --check
           grep -F 'Qt6::WebSockets' waywallen-display/plugins/qml/CMakeLists.txt
-          grep -F 'WW.WaywallenControl' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'asynchronous: true' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'WaywallenConfigurationContent.qml' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          ! grep -F 'Plugin/WaywallenDisplayEmbed' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'WW.WaywallenControl' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'appendInteger(body, 4, 1);' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
-          grep -F 'Workshop' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'Workshop' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'property.insert(QStringLiteral("options")' waywallen-display/plugins/qml/WaywallenControl.cpp
           grep -F 'valueRole: hasOptions ? "value" : ""' waywallen-display/extensions/kde/package/contents/ui/config.qml
           grep -F 'hasOptions ? String(currentValue) : currentText' waywallen-display/extensions/kde/package/contents/ui/config.qml
