@@ -31,6 +31,7 @@ It extends the Scene renderer's user properties and runtime controls. It must be
 - **Randomization and playlists:** Waywallen has sequential, shuffle, and random playlists, interval rotation, smart playlists, and per-display playlist assignment. This is more flexible than the old randomizer, but the old “do not randomize while paused” toggle is not a one-to-one setting.
 - **Filters and sorting:** Waywallen provides smart filters, wallpaper type, tags, content rating, orientation/aspect-ratio filters, and sorting by name, size, or modification time. The old explicit favorites toggle and Workshop-ID sort are not currently equivalent native controls.
 - **Video backend:** Waywallen uses the separate video renderer with hardware-decoding choices (auto, VA-API, Vulkan, or none). The old QtMultimedia/MPV backend selector and MPV stats overlay are not carried over as identical options.
+- **Layout scope:** the compatibility patch makes the three legacy fill modes per Scene wallpaper. Waywallen's extra output controls (Center, placement, rotation, and flips) are saved per display/canvas, not per wallpaper, so their scope differs from a per-wallpaper rotation setting in the old plugin.
 
 ## Apply the compatibility patch
 
