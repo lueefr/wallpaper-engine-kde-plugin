@@ -73,7 +73,7 @@ jobs:
               end = starts[index + 1][0] if index + 1 < len(starts) else source.index("  package:", start)
               block = source[start:end]
               cache_id, key_step_id, key_prefix, output_path = jobs[name]
-              key_output = "key: ${{ steps." + key_step_id + ".outputs.key }}"
+              key_output = "key: $" + "{{ steps." + key_step_id + ".outputs.key }}"
               required = (
                   "actions/cache/restore@v4",
                   "actions/cache/save@v4",
