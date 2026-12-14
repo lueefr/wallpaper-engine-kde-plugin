@@ -621,7 +621,7 @@ ColumnLayout {
                     delegate: QQC2.Label {
                         Layout.fillWidth: true
                         text: modelData.name + " — " + modelData.width + "×" + modelData.height
-                               + (modelData.selectable ? "" : " (indisponível)")
+                               + (modelData.selectable ? "" : " (unavailable)")
                     }
                 }
 
