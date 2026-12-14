@@ -120,6 +120,36 @@ jobs:
           bash distribution/scripts/apply-waywallen-build-compat.sh "$GITHUB_WORKSPACE/waywallen"
           git -C waywallen diff --check
           grep -F 'liimage = { version = "0.1.0" }' waywallen/ui/lito.toml
+          python3 - <<'PY'
+          import pathlib
+          import tomllib
+
+          root = pathlib.Path("waywallen")
+          config = tomllib.loads((root / "lito-config.toml").read_text(encoding="utf-8"))
+          packages = config["patch"]["litocpp"]
+          required = {
+              "rstd-alloc", "rstd-argparse", "rstd-basic", "rstd-bench",
+              "rstd-core", "rstd-cppstd", "rstd-dlopn", "rstd-json",
+              "rstd-log", "rstd-macro", "rstd-nostd", "rstd-parse",
+              "rstd-runtime", "rstd-serde", "rstd-std", "rstd-test",
+              "rstd-toml",
+          }
+          if set(packages) != required:
+              raise SystemExit("The local RSTD patch must cover the complete locked workspace.")
+          if any(item["path"] != "build/compat/rstd" for item in packages.values()):
+              raise SystemExit("RSTD packages must resolve from one shared local workspace.")
+
+          manifest = tomllib.loads(
+              (root / "build/compat/rstd/src/std/lito.toml").read_text(encoding="utf-8")
+          )
+          linux = [
+              item for item in manifest["when"]
+              if item.get("condition") == 'target.os == "linux" || target.os == "android"'
+          ]
+          if len(linux) != 1 or linux[0].get("usage", {}).get("threads") is not True:
+              raise SystemExit("rstd-std must declare POSIX threads for Linux and Android.")
+          print("Verified RSTD 0.1.18 POSIX-thread metadata and unified local package source.")
+          PY
 
       - name: Apply the OWE legacy Scene controls
         run: |
