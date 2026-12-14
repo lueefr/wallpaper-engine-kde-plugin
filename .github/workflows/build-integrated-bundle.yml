@@ -169,6 +169,11 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Compute immutable native Waywallen cache key
+        id: waywallen-cache-key
+        env:
+          CACHE_KEY: waywallen-native-build-v2-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('distribution/.github/workflows/build-integrated-bundle.yml', 'distribution/scripts/build-waywallen-runtime.sh') }}
+        run: printf 'key=%s\n' "$CACHE_KEY" >> "$GITHUB_OUTPUT"
       - name: Restore native Waywallen build and artifact cache
         id: waywallen-cache
         uses: actions/cache/restore@v4
@@ -179,8 +184,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             cache-output/waywallen
-          key: waywallen-native-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('waywallen/**', 'waywallen-display-src/**', 'distribution/scripts/build-waywallen-runtime.sh') }}
+          key: ${{ steps.waywallen-cache-key.outputs.key }}
           restore-keys: |
+            waywallen-native-build-v2-${{ runner.os }}-${{ matrix.arch }}-
             waywallen-native-build-v1-${{ runner.os }}-${{ matrix.arch }}-
             waywallen-build-v1-${{ runner.os }}-${{ matrix.arch }}-
             waywallen-${{ runner.os }}-${{ matrix.arch }}-
@@ -229,7 +235,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             cache-output/waywallen
-          key: waywallen-native-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('waywallen/**', 'waywallen-display-src/**', 'distribution/scripts/build-waywallen-runtime.sh') }}
+          key: ${{ steps.waywallen-cache-key.outputs.key }}
 
   build-owe:
     name: Build patched Open Wallpaper Engine (${{ matrix.arch }})
@@ -302,6 +308,11 @@ jobs:
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
+      - name: Compute immutable OWE cache key
+        id: owe-cache-key
+        env:
+          CACHE_KEY: owe-plugin-build-v2-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.owe_sha }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ hashFiles('distribution/.github/workflows/build-integrated-bundle.yml', 'distribution/scripts/apply-owe-compat.sh', 'distribution/patches/open-wallpaper-engine/**') }}
+        run: printf 'key=%s\n' "$CACHE_KEY" >> "$GITHUB_OUTPUT"
       - name: Restore OWE build and artifact cache
         id: owe-cache
         uses: actions/cache/restore@v4
@@ -320,8 +331,9 @@ jobs:
             ~/.local/share/lito
             ~/.cargo/registry
             ~/.cargo/git
-          key: owe-plugin-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.owe_sha }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ hashFiles('open-wallpaper-engine/**', 'waywallen-src/**', 'distribution/scripts/apply-owe-compat.sh', 'distribution/patches/open-wallpaper-engine/**') }}
+          key: ${{ steps.owe-cache-key.outputs.key }}
           restore-keys: |
+            owe-plugin-build-v2-${{ runner.os }}-${{ matrix.arch }}-
             owe-plugin-build-v1-${{ runner.os }}-${{ matrix.arch }}-
             owe-plugin-${{ runner.os }}-${{ matrix.arch }}-
 
@@ -373,7 +385,7 @@ jobs:
             ~/.local/share/lito
             ~/.cargo/registry
             ~/.cargo/git
-          key: owe-plugin-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.owe_sha }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ hashFiles('open-wallpaper-engine/**', 'waywallen-src/**', 'distribution/scripts/apply-owe-compat.sh', 'distribution/patches/open-wallpaper-engine/**') }}
+          key: ${{ steps.owe-cache-key.outputs.key }}
 
   build-display:
     name: Build integrated KDE wallpaper package (${{ matrix.arch }})
@@ -417,13 +429,19 @@ jobs:
             qt6-base-dev qt6-declarative-dev qt6-websockets-dev \
             libegl-dev libgles-dev libgbm-dev libdrm-dev libvulkan-dev
 
+      - name: Compute immutable KDE package cache key
+        id: display-cache-key
+        env:
+          CACHE_KEY: waywallen-kde-build-v2-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('distribution/.github/workflows/build-integrated-bundle.yml', 'distribution/integrations/waywallen-display/**', 'distribution/scripts/apply-waywallen-display-integration.sh') }}
+        run: printf 'key=%s\n' "$CACHE_KEY" >> "$GITHUB_OUTPUT"
       - name: Restore KDE package build cache
         id: display-cache
         uses: actions/cache/restore@v4
         with:
           path: waywallen-display/build
-          key: waywallen-kde-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('waywallen-display/**', 'distribution/integrations/waywallen-display/**', 'distribution/scripts/apply-waywallen-display-integration.sh') }}
+          key: ${{ steps.display-cache-key.outputs.key }}
           restore-keys: |
+            waywallen-kde-build-v2-${{ runner.os }}-${{ matrix.arch }}-
             waywallen-kde-build-v1-${{ runner.os }}-${{ matrix.arch }}-
 
       - name: Add the Wallpaper Engine control panel to the KDE package
@@ -461,7 +479,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: waywallen-display/build
-          key: waywallen-kde-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('waywallen-display/**', 'distribution/integrations/waywallen-display/**', 'distribution/scripts/apply-waywallen-display-integration.sh') }}
+          key: ${{ steps.display-cache-key.outputs.key }}
 
   package:
     name: Publish three independent components (${{ matrix.arch }})

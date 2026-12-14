@@ -64,20 +64,23 @@ jobs:
 
           source = pathlib.Path(".github/workflows/build-integrated-bundle.yml").read_text(encoding="utf-8")
           jobs = {
-              "build-waywallen": ("waywallen-cache", "waywallen-native-build-v1-", "cache-output/waywallen"),
-              "build-owe": ("owe-cache", "owe-plugin-build-v1-", "open-wallpaper-engine/dist"),
-              "build-display": ("display-cache", "waywallen-kde-build-v1-", "waywallen-display/build"),
+              "build-waywallen": ("waywallen-cache", "waywallen-cache-key", "waywallen-native-build-v2-", "cache-output/waywallen"),
+              "build-owe": ("owe-cache", "owe-cache-key", "owe-plugin-build-v2-", "open-wallpaper-engine/dist"),
+              "build-display": ("display-cache", "display-cache-key", "waywallen-kde-build-v2-", "waywallen-display/build"),
           }
           starts = sorted((source.index(f"  {name}:"), name) for name in jobs)
           for index, (start, name) in enumerate(starts):
               end = starts[index + 1][0] if index + 1 < len(starts) else source.index("  package:", start)
               block = source[start:end]
-              cache_id, key_prefix, output_path = jobs[name]
+              cache_id, key_step_id, key_prefix, output_path = jobs[name]
+              key_output = "key: ${{ steps." + key_step_id + ".outputs.key }}"
               required = (
                   "actions/cache/restore@v4",
                   "actions/cache/save@v4",
                   f"id: {cache_id}",
+                  f"id: {key_step_id}",
                   key_prefix,
+                  key_output,
                   "restore-keys:",
                   f"steps.{cache_id}.outputs.cache-hit != 'true'",
                   "hashFiles(",
@@ -88,15 +91,19 @@ jobs:
               missing = [value for value in required if value not in block]
               if missing:
                   raise SystemExit(f"{name} cache contract missing: {', '.join(missing)}")
+              if block.count(key_output) != 2:
+                  raise SystemExit(f"{name} restore and save must reuse the exact same pre-build cache key.")
+              key_step = block.find(f"id: {key_step_id}")
+              restore_step = block.find(f"id: {cache_id}")
+              if key_step < 0 or restore_step < key_step:
+                  raise SystemExit(f"{name} cache key must be computed before cache restore and build mutations.")
               upload = block.find("actions/upload-artifact@v4")
               save = block.find("actions/cache/save@v4")
               if upload < 0 or save < upload:
                   raise SystemExit(f"{name} cache must only be saved after artifact upload succeeds.")
               if f"steps.{cache_id}.outputs.cache-hit != 'true'" not in block:
                   raise SystemExit(f"{name} must skip compilation only on an exact cache hit.")
-              if "hashFiles(" not in block or "matrix.arch" not in block:
-                  raise SystemExit(f"{name} cache key must be scoped to source inputs and architecture.")
-          print("Verified independent architecture caches, exact-hit build skipping and success-only cache saves.")
+          print("Verified immutable pre-build cache keys, exact-hit build skipping and success-only cache saves.")
           PY
 
       - name: Verify installer contract
