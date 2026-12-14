@@ -42,7 +42,9 @@ Latest published releases checked on 13 December 2026:
 
    Replace the placeholder with the exact filename downloaded. Use `-u` instead of `-i` when upgrading an existing installation.
 
-3. Download the `open-wallpaper-engine-<version>-linux-x86_64.zip` plugin from [open-wallpaper-engine releases](https://github.com/waywallen/open-wallpaper-engine/releases). In Waywallen, open the **Plugins** page and install the downloaded ZIP.
+3. For the stock integration, download the `open-wallpaper-engine-<version>-linux-x86_64.zip` plugin from [open-wallpaper-engine releases](https://github.com/waywallen/open-wallpaper-engine/releases), then install it from Waywallen's **Plugins** page. This is the upstream build and does not include this fork's per-wallpaper Crop/Fit/Stretch and per-wallpaper Volume additions.
+
+   **To retain the old per-wallpaper controls**, use the [compatibility build instructions](docs/FEATURE-PARITY.md): apply the pinned patch to the OWE source, run its `scripts/build_waywallen_plugin.sh`, and install the generated ZIP from `dist/` instead of the stock ZIP.
 
 4. Install Wallpaper Engine on Steam and subscribe to the Workshop wallpapers you want to use. The Waywallen plugin handles local Scene and Web wallpapers; Steam is still needed to subscribe to and download Workshop items.
 
