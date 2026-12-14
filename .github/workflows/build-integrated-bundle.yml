@@ -46,6 +46,7 @@ jobs:
           import json
           import os
           import re
+          import tomllib
           import urllib.request
 
           API = "https://api.github.com"
@@ -91,15 +92,12 @@ jobs:
           display_tag = display_release["tag_name"]
           display_sha = tag_commit("waywallen/waywallen-display", display_tag)
 
-          waywallen_toml = get_text(
-              f"https://raw.githubusercontent.com/waywallen/waywallen/{waywallen_sha}/lito.toml"
-          )
-          waywallen_match = re.search(
-              r'(?ms)^\[workspace\.package\]\s+version\s*=\s*"([^"]+)"',
-              waywallen_toml,
-          )
-          if not waywallen_match:
-              raise SystemExit("Could not read the Waywallen workspace version")
+          waywallen_cargo = tomllib.loads(get_text(
+              f"https://raw.githubusercontent.com/waywallen/waywallen/{waywallen_sha}/Cargo.toml"
+          ))
+          if waywallen_cargo.get("package", {}).get("name") != "waywallen":
+              raise SystemExit("The selected Waywallen source is not the expected Rust daemon crate")
+          waywallen_version = waywallen_cargo["package"]["version"]
 
           display_cargo = get_text(
               f"https://raw.githubusercontent.com/waywallen/waywallen-display/{display_sha}/Cargo.toml"
@@ -110,7 +108,7 @@ jobs:
 
           outputs = {
               "waywallen_sha": waywallen_sha,
-              "waywallen_version": waywallen_match.group(1),
+              "waywallen_version": waywallen_version,
               "display_sha": display_sha,
               "display_tag": display_tag,
               "display_version": display_match.group(1),
@@ -126,20 +124,18 @@ jobs:
           PY
 
   build-waywallen:
-    name: Build Waywallen background runtime (${{ matrix.arch }})
+    name: Build native headless Waywallen runtime (${{ matrix.arch }})
     needs: resolve
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 150
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: x86_64
             runner: ubuntu-24.04
-            miniconda_arch: x86_64
           - arch: aarch64
             runner: ubuntu-24.04-arm
-            miniconda_arch: aarch64
     steps:
       - name: Check out the resolved Waywallen source
         uses: actions/checkout@v4
@@ -148,12 +144,10 @@ jobs:
           ref: ${{ needs.resolve.outputs.waywallen_sha }}
           path: waywallen
           fetch-depth: 0
-
       - name: Check out this distribution
         uses: actions/checkout@v4
         with:
           path: distribution
-
       - name: Check out the matching waywallen-display source
         uses: actions/checkout@v4
         with:
@@ -161,120 +155,81 @@ jobs:
           ref: ${{ needs.resolve.outputs.display_sha }}
           path: waywallen-display-src
           fetch-depth: 0
-
-      - name: Install Linux build prerequisites
+      - name: Install native daemon and display build prerequisites
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            curl ca-certificates git bzip2 file xz-utils zsync \
-            build-essential pkg-config cmake ninja-build \
-            glslang-tools libfuse2t64 libxkbcommon0 libgl1 libegl1 \
-            libpulse-dev libglib2.0-0 libgles-dev libgbm-dev \
-            libfreetype-dev libfontconfig-dev libexpat1-dev \
-            libpipewire-0.3-dev libarchive-tools libjpeg-dev \
-            libvulkan-dev libdrm-dev libwayland-dev libx11-dev x11proto-dev
-
-      - name: Install Miniconda
-        run: |
-          curl -fsSL -o /tmp/miniconda.sh \
-            https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-${{ matrix.miniconda_arch }}.sh
-          bash /tmp/miniconda.sh -b -p "$HOME/miniconda"
-          echo "$HOME/miniconda/bin" >> "$GITHUB_PATH"
-          echo "$HOME/miniconda/condabin" >> "$GITHUB_PATH"
-
+            build-essential ca-certificates cmake curl gettext git ninja-build pkg-config \
+            protobuf-compiler libpulse-dev libssl-dev \
+            glslang-tools libegl-dev libgles-dev libgbm-dev libdrm-dev \
+            libvulkan-dev libwayland-dev libwayland-bin wayland-protocols \
+            libxkbcommon-dev libx11-dev x11proto-dev
       - name: Install Rust
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
-      - name: Restore Waywallen build and artifact cache
+      - name: Restore native Waywallen build and artifact cache
         id: waywallen-cache
         uses: actions/cache/restore@v4
         with:
           path: |
-            waywallen/build/conda-envs/waywallen
-            waywallen/build/.cache
-            waywallen/build/release
             waywallen/target
-            waywallen/build/tools
-            waywallen/build/compat
             waywallen-display-src/target
-            ~/.local/share/lito
             ~/.cargo/registry
             ~/.cargo/git
             cache-output/waywallen
-          key: waywallen-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('waywallen/**', 'waywallen-display-src/**', 'distribution/scripts/apply-waywallen-build-compat.sh', 'distribution/patches/waywallen/**') }}
+          key: waywallen-native-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('waywallen/**', 'waywallen-display-src/**', 'distribution/scripts/build-waywallen-runtime.sh') }}
           restore-keys: |
+            waywallen-native-build-v1-${{ runner.os }}-${{ matrix.arch }}-
             waywallen-build-v1-${{ runner.os }}-${{ matrix.arch }}-
             waywallen-${{ runner.os }}-${{ matrix.arch }}-
-
-      - name: Prepare Waywallen output cache for a rebuild
+      - name: Prepare native runtime output for a rebuild
         if: steps.waywallen-cache.outputs.cache-hit != 'true'
         run: |
           rm -rf cache-output/waywallen
           mkdir -p cache-output/waywallen
-
-      - name: Apply the upstream package compatibility fix
+      - name: Build and package the native headless runtime
         if: steps.waywallen-cache.outputs.cache-hit != 'true'
         run: |
-          bash distribution/scripts/apply-waywallen-build-compat.sh "$GITHUB_WORKSPACE/waywallen"
-          git -C waywallen diff --check
-
-      - name: Build the Waywallen AppImage using the matching display source
-        if: steps.waywallen-cache.outputs.cache-hit != 'true'
-        working-directory: waywallen
-        env:
-          WAYWALLEN_DISPLAY_REF: ${{ needs.resolve.outputs.display_sha }}
-          WAYWALLEN_DISPLAY_SRC: ${{ github.workspace }}/waywallen-display-src
-        run: |
-          bash ./scripts/build_appimage.sh
-          mkdir -p "$GITHUB_WORKSPACE/cache-output/waywallen"
-          shopt -s nullglob
-          appimages=(waywallen-*.AppImage)
-          (( ${#appimages[@]} == 1 )) || {
-            printf 'Expected exactly one Waywallen AppImage; found %s\n' "${#appimages[@]}" >&2
-            exit 1
-          }
-          cp "${appimages[0]}" "$GITHUB_WORKSPACE/cache-output/waywallen/"
-          [[ ! -f "${appimages[0]}.zsync" ]] || cp "${appimages[0]}.zsync" "$GITHUB_WORKSPACE/cache-output/waywallen/"
-
-      - name: Validate cached or rebuilt Waywallen AppImage
+          bash distribution/scripts/build-waywallen-runtime.sh \
+            "$GITHUB_WORKSPACE/waywallen" \
+            "$GITHUB_WORKSPACE/waywallen-display-src" \
+            "$GITHUB_WORKSPACE/cache-output/waywallen" \
+            "${{ matrix.arch }}" \
+            "${{ needs.resolve.outputs.waywallen_version }}"
+      - name: Validate cached or rebuilt native runtime archive
         run: |
           shopt -s nullglob
-          appimages=(cache-output/waywallen/*.AppImage)
-          (( ${#appimages[@]} == 1 )) || {
-            printf 'Expected exactly one cached Waywallen AppImage; found %s\n' "${#appimages[@]}" >&2
+          archives=(cache-output/waywallen/waywallen-runtime-*.tar.gz)
+          (( ${#archives[@]} == 1 )) || {
+            printf 'Expected exactly one native Waywallen archive; found %s\n' "${#archives[@]}" >&2
             exit 1
           }
-          test -s "${appimages[0]}"
-          file "${appimages[0]}"
-
-      - name: Upload Waywallen AppImage
+          test -s "${archives[0]}"
+          tar -tzf "${archives[0]}" | grep -Fx 'waywallen.AppDir/AppRun'
+          for binary in waywallen waywallen-layer-shell waywallen-x11; do
+            tar -tzf "${archives[0]}" | grep -Fx "waywallen.AppDir/usr/bin/$binary"
+          done
+          file "${archives[0]}"
+      - name: Upload native Waywallen runtime
         uses: actions/upload-artifact@v4
         with:
-          name: waywallen-appimage-${{ matrix.arch }}
-          path: cache-output/waywallen/*.AppImage
+          name: waywallen-runtime-${{ matrix.arch }}
+          path: cache-output/waywallen/*.tar.gz
           if-no-files-found: error
           retention-days: 7
-
-      - name: Save successful Waywallen build cache
+      - name: Save successful native Waywallen build cache
         if: steps.waywallen-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
-            waywallen/build/conda-envs/waywallen
-            waywallen/build/.cache
-            waywallen/build/release
             waywallen/target
-            waywallen/build/tools
-            waywallen/build/compat
             waywallen-display-src/target
-            ~/.local/share/lito
             ~/.cargo/registry
             ~/.cargo/git
             cache-output/waywallen
-          key: waywallen-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('waywallen/**', 'waywallen-display-src/**', 'distribution/scripts/apply-waywallen-build-compat.sh', 'distribution/patches/waywallen/**') }}
+          key: waywallen-native-build-v1-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('waywallen/**', 'waywallen-display-src/**', 'distribution/scripts/build-waywallen-runtime.sh') }}
 
   build-owe:
     name: Build patched Open Wallpaper Engine (${{ matrix.arch }})
@@ -520,7 +475,7 @@ jobs:
       - name: Download the Waywallen runtime
         uses: actions/download-artifact@v4
         with:
-          name: waywallen-appimage-${{ matrix.arch }}
+          name: waywallen-runtime-${{ matrix.arch }}
           path: components/waywallen
 
       - name: Download the patched OWE plugin
@@ -547,18 +502,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          appimage="$(find components/waywallen -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
+          waywallen_archive="$(find components/waywallen -maxdepth 1 -type f -name 'waywallen-runtime-*.tar.gz' -print -quit)"
           owe_zip="$(find components/owe -maxdepth 1 -type f -name 'open-wallpaper-engine-*.zip' -print -quit)"
           kde_zip="$(find components/kde -maxdepth 1 -type f -name 'waywallen-kde-*.zip' -print -quit)"
-          [[ -n "$appimage" && -f "$appimage" ]]
+          [[ -n "$waywallen_archive" && -f "$waywallen_archive" ]]
           [[ -n "$owe_zip" && -f "$owe_zip" ]]
           [[ -n "$kde_zip" && -f "$kde_zip" ]]
 
-          cp "$appimage" release/
+          cp "$waywallen_archive" release/
           cp "$owe_zip" release/
           cp "$kde_zip" release/
 
-          export APPIMAGE_NAME="$(basename "$appimage")"
+          export WAYWALLEN_NAME="$(basename "$waywallen_archive")"
           export OWE_NAME="$(basename "$owe_zip")"
           export KDE_NAME="$(basename "$kde_zip")"
 
@@ -572,7 +527,7 @@ jobs:
 
           release = pathlib.Path("release")
           names = {
-              "waywallen": os.environ["APPIMAGE_NAME"],
+              "waywallen": os.environ["WAYWALLEN_NAME"],
               "waywallen_display": os.environ["KDE_NAME"],
               "open_wallpaper_engine": os.environ["OWE_NAME"],
           }
@@ -676,7 +631,7 @@ jobs:
           Integrated KDE Plasma wallpaper distribution.
 
           The installer downloads and installs these three separate assets:
-          - Waywallen $WAYWALLEN_VERSION ($WAYWALLEN_SHA) — background runtime, no GUI or tray.
+          - Waywallen $WAYWALLEN_VERSION ($WAYWALLEN_SHA) — native Rust daemon and display backends; no AppImage, GUI or tray.
           - waywallen-display $DISPLAY_TAG ($DISPLAY_SHA) — KDE Plasma wallpaper package with the integrated configuration UI.
           - Open Wallpaper Engine ($OWE_SHA) — prebuilt Workshop/scene plugin with this fork's legacy controls.
 
