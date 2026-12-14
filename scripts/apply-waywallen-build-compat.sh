@@ -33,4 +33,53 @@ git -C "$waywallen_dir" diff --check
 grep -Fq 'liimage = { version = "0.1.0" }' "$manifest" \
     || fail "a correção de liimage não foi aplicada"
 
-printf 'Compatibilidade de build aplicada: solicitação libjxl opcional desativada.\n'
+build_script="$waywallen_dir/scripts/build_appimage.sh"
+[[ -f "$build_script" ]] || fail "scripts/build_appimage.sh não encontrado"
+[[ -x /usr/bin/pkg-config ]] || fail "/usr/bin/pkg-config não encontrado"
+
+python3 - "$build_script" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+source = path.read_text(encoding="utf-8")
+
+dollar = chr(36)
+old_packages = (
+    '    "sysroot_' + dollar + '{CONDA_TARGET}=2.28"\n'
+    '    "mesa-libgbm-devel-conda-' + dollar + '{CONDA_GBM_ARCH}=23.1.4"\n'
+    ')'
+)
+new_packages = old_packages[:-1] + '    "libjpeg-turbo=3.2.1"\n)'
+
+if new_packages not in source:
+    if old_packages not in source:
+        raise SystemExit("A lista de dependências Conda mudou no upstream; revise antes de continuar.")
+    source = source.replace(old_packages, new_packages, 1)
+
+old_install = r'''    --prefix "$INSTALL_DIR" \
+    --config "tools.cmake.search-path=[\"$CONDA_PREFIX\"]"'''
+new_install = r'''    --prefix "$INSTALL_DIR" \
+    --config "tools.cmake.search-path=[\"$CONDA_PREFIX\"]" \
+    --config "tools.pkg-config.executable=\"/usr/bin/pkg-config\"" \
+    --config "tools.pkg-config.search-path=[\"$CONDA_PREFIX/lib/pkgconfig\"]" \
+    --config "tools.pkg-config.library-path=[\"$CONDA_PREFIX/lib/pkgconfig\"]"'''
+
+if new_install not in source:
+    if old_install not in source:
+        raise SystemExit("O comando lito install mudou no upstream; revise antes de continuar.")
+    source = source.replace(old_install, new_install, 1)
+
+path.write_text(source, encoding="utf-8")
+PY
+
+git -C "$waywallen_dir" diff --check
+
+grep -Fq 'libjpeg-turbo=3.2.1' "$build_script" \
+    || fail "libjpeg-turbo não foi adicionado ao ambiente Conda"
+grep -Fq 'tools.pkg-config.executable=' "$build_script" \
+    || fail "o pkg-config nativo não foi configurado"
+grep -Fq 'tools.pkg-config.library-path=' "$build_script" \
+    || fail "o caminho dos metadados pkg-config não foi configurado"
+
+printf 'Compatibilidade de build aplicada: libjxl opcional e pkg-config nativo com libjpeg-turbo Conda.\n'
