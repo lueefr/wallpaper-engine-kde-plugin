@@ -61,7 +61,7 @@ jobs:
               'MANIFEST_NAME="integrated-waywallen-manifest-$ARCH.json"',
               'for component in waywallen waywallen_display open_wallpaper_engine',
               'sha256sum --check --status',
-              '--no-ui --no-tray --ws-port=$CONTROL_PORT',
+              '--no-ui --no-tray --no-restore --ws-port=$CONTROL_PORT',
               'systemctl --user enable --now wallpaper-engine-kde.service',
               'kpackagetool6 --type Plasma/Wallpaper',
           )
