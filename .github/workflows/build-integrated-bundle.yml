@@ -388,13 +388,6 @@ jobs:
           git -C open-wallpaper-engine diff --check
 
 
-      - name: Apply VA-API DRM PRIME fallback to the video renderer
-        if: steps.owe-cache.outputs.cache-hit != 'true'
-        run: |
-          bash distribution/scripts/apply-waywallen-video-fallback.sh "$GITHUB_WORKSPACE/waywallen-src"
-          grep -F 'result.status = 3;' waywallen-src/plugins/org.waywallen.video/src/entry.cpp
-          git -C waywallen-src diff --check
-
       - name: Build OWE against the matching Waywallen bridge
         if: steps.owe-cache.outputs.cache-hit != 'true'
         working-directory: open-wallpaper-engine

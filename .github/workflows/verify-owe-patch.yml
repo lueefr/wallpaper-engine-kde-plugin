@@ -54,3 +54,4 @@ jobs:
           grep -F 'Lifetime subscriptions' plugins/waywallen/wallpaper_engine/map.lua
           grep -F 'Rating' plugins/waywallen/wallpaper_engine/map.lua
           grep -F 'Views' plugins/waywallen/wallpaper_engine/map.lua
+          grep -F 'apply-waywallen-video-fallback.sh' "$GITHUB_WORKSPACE/scripts/apply-owe-compat.sh"

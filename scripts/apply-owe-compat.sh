@@ -52,11 +52,13 @@ if ! git -C "$repo_dir" apply --check "$metadata_patch"; then
 fi
 git -C "$repo_dir" apply "$metadata_patch"
 
-python3 - "$repo_dir/scripts/build_waywallen_plugin.sh" <<'PY'
+python3 - "$repo_dir/scripts/build_waywallen_plugin.sh" "$script_dir/apply-waywallen-video-fallback.sh" <<'PY'
 import pathlib
+import shlex
 import sys
 
 path = pathlib.Path(sys.argv[1])
+video_fallback = pathlib.Path(sys.argv[2]).resolve()
 source = path.read_text(encoding="utf-8")
 
 # Lito inspects ClangConfig.cmake while resolving its C++ module toolchain.
@@ -81,6 +83,19 @@ pkg_executable = '    --config "tools.pkg-config.executable=\\\"/usr/bin/pkg-con
 
 if "tools.pkg-config.executable=" in source:
     raise SystemExit("pkg-config executable is already configured; refusing to patch twice.")
+
+# The upstream builder forcibly checks out WAYWALLEN_REF immediately before
+# building the bridge and renderer. Inject the compatibility patch after that
+# checkout so the forced reset cannot discard it.
+video_anchor = 'info "Preparing shared waywallen build dependencies"' + chr(10)
+video_call = (
+    'info "Applying VA-API DRM PRIME import fallback"' + chr(10)
+    + f'bash {shlex.quote(str(video_fallback))} "$WAYWALLEN_SRC"' + chr(10)
+)
+if video_call not in source:
+    if source.count(video_anchor) != 1:
+        raise SystemExit("Could not inject the VA-API fallback after the pinned Waywallen checkout.")
+    source = source.replace(video_anchor, video_call + video_anchor, 1)
 
 for item in anchors:
     if source.count(item) != 1:
@@ -145,4 +160,10 @@ grep -Fq 'tools.pkg-config.executable=' "$repo_dir/scripts/build_waywallen_plugi
     }
 
 printf 'Applied legacy scene controls and selected the system pkg-config provider.\n'
+grep -Fq 'apply-waywallen-video-fallback.sh' "$repo_dir/scripts/build_waywallen_plugin.sh" \\
+    || {
+        printf 'Could not inject the VA-API fallback after the Waywallen checkout.\\n' >&2
+        exit 1
+    }
+
 printf 'Review with: git -C %q diff --check && git -C %q diff\n' "$repo_dir" "$repo_dir"
