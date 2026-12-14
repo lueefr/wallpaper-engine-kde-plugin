@@ -193,9 +193,9 @@ print(f"Bundled {len(copied)} non-system shared-library dependencies.")
 PY
 
 printf '\n==> Relocating OWE and video renderer library paths\n'
-patchelf --set-rpath '$ORIGIN/../../.runtime/lib' "$BUNDLE_DIR/bin/owe-scene"
-patchelf --set-rpath '$ORIGIN:$ORIGIN/../../../.runtime/lib' "$BUNDLE_DIR/bin/weweb/owe-web"
-patchelf --set-rpath '$ORIGIN/../../.runtime/lib' "$VIDEO_BUNDLE/bin/waywallen-video-renderer"
+patchelf --set-rpath '$ORIGIN/../../../.runtime/lib' "$BUNDLE_DIR/bin/owe-scene"
+patchelf --set-rpath '$ORIGIN:$ORIGIN/../../../../.runtime/lib' "$BUNDLE_DIR/bin/weweb/owe-web"
+patchelf --set-rpath '$ORIGIN/../../../.runtime/lib' "$VIDEO_BUNDLE/bin/waywallen-video-renderer"
 
 while IFS= read -r -d '' library; do
     patchelf --set-rpath '$ORIGIN' "$library"
