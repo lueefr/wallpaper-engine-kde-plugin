@@ -88,6 +88,12 @@ conda install -p "$ENV_PREFIX" --yes --override-channels \\
     "libcxxabi=20.1.8" "libunwind=1.8.3"
 [[ -e "$ENV_PREFIX/lib/libc++abi.so" ]] || fail "libc++abi linker library not found"
 [[ -e "$ENV_PREFIX/lib/libunwind.so" ]] || fail "libunwind linker library not found"
+
+# The nested plugin-host build invokes Clang directly. Lito's linker-options
+# do not reach that Cargo sub-build, so expose Conda's ABI libraries through
+# Clang's native LIBRARY_PATH search path.
+export LIBRARY_PATH="$CONDA_PREFIX/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+
 """
 if activate not in source:
     raise SystemExit("Could not locate Conda activation in the Waywallen AppImage script.")
@@ -112,6 +118,8 @@ grep -Fq 'tools.pkg-config.search-path=' "$build_script" \
     || fail "o caminho adicional dos metadados Conda não foi configurado"
 grep -Fq 'build.linker-options=' "$build_script" \
     || fail "o caminho das bibliotecas ABI Conda não foi adicionado ao linker"
+grep -Fq 'export LIBRARY_PATH="$CONDA_PREFIX/lib' "$build_script" \
+    || fail "o Clang não recebeu o caminho das bibliotecas ABI Conda via LIBRARY_PATH"
 grep -Fq 'tools.pkg-config.library-path=' "$build_script" \
     && fail "library-path não pode substituir os caminhos pkg-config nativos do sistema"
 
