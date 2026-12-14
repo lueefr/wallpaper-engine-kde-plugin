@@ -34,6 +34,7 @@ jobs:
         run: |
           bash -n install.sh
           bash -n scripts/build-waywallen-runtime.sh
+          bash -n scripts/apply-waywallen-video-fallback.sh
           bash -n scripts/apply-waywallen-display-integration.sh
           bash -n scripts/apply-owe-compat.sh
           bash -n scripts/package-owe-runtime.sh
@@ -204,6 +205,12 @@ jobs:
           print("Verified standalone Cargo daemon, headless flags and display backend binaries.")
           PY
 
+      - name: Verify VA-API DRM PRIME import fallback
+        run: |
+          bash distribution/scripts/apply-waywallen-video-fallback.sh "$GITHUB_WORKSPACE/waywallen"
+          git -C waywallen diff --check
+          grep -F 'result.status = 3;' waywallen/plugins/org.waywallen.video/src/entry.cpp
+
       - name: Apply the OWE legacy Scene controls
         run: |
           bash distribution/scripts/apply-owe-compat.sh "$GITHUB_WORKSPACE/open-wallpaper-engine"
@@ -278,6 +285,12 @@ jobs:
           grep -F 'ColorDialog {' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'control.setWallpaperLayout' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'control.setVideoSetting' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'QQC2.TabButton { text: "Settings" }' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'control.workshopFilters' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'control.workshopDetails.fields' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'control.setGlobalSetting("master_volume"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'handleRemoteDetails' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
+          grep -F 'appendInteger(body, 4, m_workshopPage);' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
           grep -F 'onTextEdited: root.libraryFilter = text' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'text: "Clear"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'onClicked: root.libraryFilter = ""' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml

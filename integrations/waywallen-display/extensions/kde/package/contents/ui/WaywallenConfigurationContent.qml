@@ -23,6 +23,9 @@ ColumnLayout {
     }
 
     property int selectedTab: 0
+    property string workshopSortKey: ""
+    property var workshopTagSelection: ({})
+    property var workshopFilterExclusions: ({})
     property string _probeError: ""
     property string _libVersion: ""
     property var targetModel: {
@@ -74,6 +77,44 @@ ColumnLayout {
         return [value.r, value.g, value.b, value.a]
             .map(function(channel) { return Number(channel).toFixed(4); })
             .join(" ");
+    }
+
+    function setWorkshopTag(filter, value, selected) {
+        const selection = Object.assign({}, root.workshopTagSelection);
+        if (Number(filter.type) === 1 && selected) {
+            for (const option of (filter.options || []))
+                delete selection[String(option.value)];
+        }
+        if (selected) selection[String(value)] = true;
+        else delete selection[String(value)];
+        root.workshopTagSelection = selection;
+    }
+
+    function setWorkshopFilterExclusion(filterId, enabled) {
+        const exclusions = Object.assign({}, root.workshopFilterExclusions);
+        if (enabled) exclusions[String(filterId)] = true;
+        else delete exclusions[String(filterId)];
+        root.workshopFilterExclusions = exclusions;
+    }
+
+    function workshopSelectedTags() {
+        const required = [];
+        const excluded = [];
+        for (const filter of control.workshopFilters || []) {
+            const destination = root.workshopFilterExclusions[String(filter.id)]
+                               ? excluded : required;
+            for (const option of filter.options || []) {
+                const value = String(option.value);
+                if (root.workshopTagSelection[value]) destination.push(value);
+            }
+        }
+        return { required: required, excluded: excluded };
+    }
+
+    function searchWorkshop(append) {
+        const tags = root.workshopSelectedTags();
+        control.searchWorkshop(workshopQuery.text, root.workshopSortKey,
+                               tags.required, tags.excluded, ({}), append);
     }
 
     function videoSettingValue(key) {
@@ -140,6 +181,7 @@ ColumnLayout {
 
         QQC2.TabButton { text: "Library" }
         QQC2.TabButton { text: "Workshop" }
+        QQC2.TabButton { text: "Settings" }
         QQC2.TabButton { text: "Display and service" }
     }
 
@@ -355,6 +397,32 @@ ColumnLayout {
 
                         ColumnLayout {
                             Layout.fillWidth: true
+                            visible: control.selectedWallpaper.type === "video" &&
+                                     root.videoSettingValue("volume") !== ""
+                            spacing: Kirigami.Units.smallSpacing
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                QQC2.Label { Layout.fillWidth: true; text: "Video volume" }
+                                QQC2.Label {
+                                    text: Math.round(Number(root.videoSettingValue("volume"))) + "%"
+                                }
+                            }
+                            QQC2.Slider {
+                                Layout.fillWidth: true
+                                from: 0
+                                to: 100
+                                stepSize: 1
+                                value: Number(root.videoSettingValue("volume"))
+                                onPressedChanged: {
+                                    if (!pressed)
+                                        control.setVideoSetting("volume", Math.round(value));
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
                             visible: control.selectedWallpaper.id !== undefined
                             spacing: Kirigami.Units.smallSpacing
 
@@ -384,122 +452,6 @@ ColumnLayout {
                                 onActivated: control.setWallpaperLayout(
                                                  String(control.selectedWallpaper.id),
                                                  Number(currentValue))
-                            }
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            visible: control.selectedWallpaper.type === "video" &&
-                                     control.videoSettings.length > 0
-                            spacing: Kirigami.Units.smallSpacing
-
-                            Kirigami.Separator { Layout.fillWidth: true }
-                            QQC2.Label {
-                                Layout.fillWidth: true
-                                text: "Video renderer options"
-                                font.bold: true
-                            }
-                            QQC2.Label {
-                                Layout.fillWidth: true
-                                text: "These renderer settings apply to all video wallpapers."
-                                opacity: 0.7
-                                wrapMode: Text.Wrap
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                            }
-
-                            Repeater {
-                                model: control.videoSettings
-                                delegate: Loader {
-                                    Layout.fillWidth: true
-                                    visible: modelData.key !== "custom_extent" ||
-                                             String(root.videoSettingValue("resolution")) === "-1"
-                                    sourceComponent: {
-                                        if (modelData.choices && modelData.choices.length > 0)
-                                            return rendererChoiceEditor;
-                                        if (modelData.type === "bool")
-                                            return rendererBoolEditor;
-                                        if (modelData.type === "u32" ||
-                                            modelData.type === "i32" ||
-                                            modelData.type === "f32")
-                                            return rendererSliderEditor;
-                                        return rendererTextEditor;
-                                    }
-
-                                    Component {
-                                        id: rendererBoolEditor
-                                        QQC2.CheckBox {
-                                            text: modelData.label
-                                            checked: Boolean(modelData.value)
-                                            onToggled: control.setVideoSetting(modelData.key, checked)
-                                        }
-                                    }
-
-                                    Component {
-                                        id: rendererSliderEditor
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 0
-                                            RowLayout {
-                                                Layout.fillWidth: true
-                                                QQC2.Label {
-                                                    Layout.fillWidth: true
-                                                    text: modelData.label
-                                                }
-                                                QQC2.Label {
-                                                    text: Number(modelData.value).toLocaleString()
-                                                }
-                                            }
-                                            QQC2.Slider {
-                                                Layout.fillWidth: true
-                                                from: modelData.min !== "" ? Number(modelData.min) : 0
-                                                to: modelData.max !== "" ? Number(modelData.max) : 100
-                                                stepSize: modelData.step !== "" ? Math.max(0.001, Number(modelData.step)) : 1
-                                                value: Number(modelData.value)
-                                                onPressedChanged: {
-                                                    if (!pressed)
-                                                        control.setVideoSetting(modelData.key, value);
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Component {
-                                        id: rendererChoiceEditor
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            QQC2.Label { text: modelData.label }
-                                            QQC2.ComboBox {
-                                                Layout.fillWidth: true
-                                                textRole: "label"
-                                                valueRole: "value"
-                                                model: modelData.choices.map(function(value) {
-                                                    return {
-                                                        label: root.videoChoiceLabel(modelData.key, value),
-                                                        value: String(value)
-                                                    };
-                                                })
-                                                Component.onCompleted: {
-                                                    const index = indexOfValue(String(modelData.value));
-                                                    if (index >= 0) currentIndex = index;
-                                                }
-                                                onActivated: control.setVideoSetting(modelData.key, String(currentValue))
-                                            }
-                                        }
-                                    }
-
-                                    Component {
-                                        id: rendererTextEditor
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            QQC2.Label { text: modelData.label }
-                                            QQC2.TextField {
-                                                Layout.fillWidth: true
-                                                text: String(modelData.value)
-                                                onEditingFinished: control.setVideoSetting(modelData.key, text)
-                                            }
-                                        }
-                                    }
-                                }
                             }
                         }
 
@@ -675,132 +627,594 @@ ColumnLayout {
             }
         }
 
-        QQC2.ScrollView {
-            clip: true
+        ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            spacing: Kirigami.Units.mediumSpacing
 
-            ColumnLayout {
-                width: parent.width
-                spacing: Kirigami.Units.mediumSpacing
-
-                QQC2.Label {
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: "Search, filter, sort and subscribe to Steam Workshop wallpapers."
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                QQC2.TextField {
+                    id: workshopQuery
                     Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    text: "Search and subscribe to Steam Workshop wallpapers without opening the Waywallen GUI."
+                    placeholderText: "Search the Workshop…"
+                    onAccepted: root.searchWorkshop(false)
                 }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    QQC2.TextField {
-                        id: workshopQuery
-                        Layout.fillWidth: true
-                        placeholderText: "Search the Workshop…"
-                        onAccepted: control.searchWorkshop(text)
+                QQC2.ComboBox {
+                    id: workshopSort
+                    Layout.preferredWidth: 210
+                    model: control.workshopSorts
+                    textRole: "label"
+                    valueRole: "key"
+                    onActivated: root.workshopSortKey = String(currentValue)
+                    function selectDefault() {
+                        if (count === 0) return;
+                        const index = indexOfValue(root.workshopSortKey || control.workshopSorts[0].key);
+                        currentIndex = index >= 0 ? index : 0;
+                        root.workshopSortKey = String(currentValue);
                     }
-                    QQC2.Button {
-                        text: "Search"
-                        enabled: control.connected && workshopQuery.text.length > 0
-                        onClicked: control.searchWorkshop(workshopQuery.text)
-                    }
+                    onModelChanged: Qt.callLater(selectDefault)
+                    Component.onCompleted: Qt.callLater(selectDefault)
                 }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    QQC2.Button {
-                        text: "Sign in with Steam"
-                        enabled: control.connected
-                        onClicked: control.beginSteamLogin()
-                    }
-                    QQC2.Button {
-                        text: "Sign out of Steam"
-                        enabled: control.connected
-                        onClicked: control.signOutSteam()
-                    }
-                    QQC2.Button {
-                        text: "Cancel"
-                        visible: control.qrImage.length > 0
-                        onClicked: control.cancelSteamLogin()
-                    }
+                QQC2.Button {
+                    id: workshopFiltersButton
+                    text: "Filters"
+                    icon.name: "view-filter"
+                    enabled: control.workshopFilters.length > 0
+                    onClicked: workshopFilterPopup.open()
                 }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: control.qrImage.length > 0
-                    spacing: Kirigami.Units.largeSpacing
-                    Image {
-                        Layout.preferredWidth: 150
-                        Layout.preferredHeight: 150
-                        source: control.qrImage
-                        fillMode: Image.PreserveAspectFit
-                    }
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        text: control.loginStatus
-                    }
+                QQC2.Button {
+                    text: "Search"
+                    enabled: control.connected && !control.busy
+                    onClicked: root.searchWorkshop(false)
                 }
-
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    visible: control.qrImage.length === 0 && control.loginStatus.length > 0
-                    text: control.loginStatus
-                    wrapMode: Text.Wrap
-                }
-
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    opacity: 0.7
-                    text: "Subscriptions are handled by Steam. Keep the Steam desktop client running so it can download subscribed items. The installer already installs the OWE plugin; no manual installation is required."
-                }
-
-                ListView {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Math.min(contentHeight, 360)
+            }
+            Popup {
+                id: workshopFilterPopup
+                x: Math.max(0, Math.min(root.width - width, workshopFiltersButton.x))
+                y: workshopFiltersButton.y + workshopFiltersButton.height
+                width: Math.min(600, root.width - 24)
+                height: Math.min(560, root.height - 100)
+                modal: false
+                focus: true
+                padding: Kirigami.Units.largeSpacing
+                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                contentItem: QQC2.ScrollView {
                     clip: true
-                    spacing: Kirigami.Units.smallSpacing
-                    model: control.workshopItems
-
-                    delegate: QQC2.Frame {
-                        width: ListView.view.width
-                        implicitHeight: 92
-                        padding: Kirigami.Units.smallSpacing
-
+                    ColumnLayout {
+                        width: parent.width
+                        spacing: Kirigami.Units.mediumSpacing
                         RowLayout {
-                            anchors.fill: parent
-                            spacing: Kirigami.Units.mediumSpacing
-                            Image {
-                                Layout.preferredWidth: 112
-                                Layout.preferredHeight: 76
-                                source: modelData.preview
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
+                            Layout.fillWidth: true
+                            QQC2.Label { Layout.fillWidth: true; text: "Workshop filters"; font.bold: true }
+                            QQC2.Button {
+                                text: "Clear"
+                                onClicked: {
+                                    root.workshopTagSelection = ({});
+                                    root.workshopFilterExclusions = ({});
+                                }
                             }
-                            ColumnLayout {
+                            QQC2.Button { text: "Done"; onClicked: workshopFilterPopup.close() }
+                        }
+                        Repeater {
+                            model: control.workshopFilters
+                            delegate: ColumnLayout {
+                                id: workshopFilterGroup
+                                property var filterData: modelData
+                                Layout.fillWidth: true
+                                spacing: Kirigami.Units.smallSpacing
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    text: workshopFilterGroup.filterData.title
+                                    font.bold: true
+                                }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    visible: String(workshopFilterGroup.filterData.description || "").length > 0
+                                    text: workshopFilterGroup.filterData.description || ""
+                                    opacity: 0.7
+                                    wrapMode: Text.Wrap
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                }
+                                Flow {
+                                    Layout.fillWidth: true
+                                    spacing: Kirigami.Units.smallSpacing
+                                    Repeater {
+                                        model: workshopFilterGroup.filterData.options || []
+                                        delegate: QQC2.CheckBox {
+                                            text: modelData.label
+                                            checked: Boolean(root.workshopTagSelection[String(modelData.value)])
+                                            onToggled: root.setWorkshopTag(workshopFilterGroup.filterData,
+                                                                           modelData.value, checked)
+                                        }
+                                    }
+                                }
+                                QQC2.CheckBox {
+                                    visible: workshopFilterGroup.filterData.supportsExclusion
+                                    text: "Exclude selected values"
+                                    checked: Boolean(root.workshopFilterExclusions[String(workshopFilterGroup.filterData.id)])
+                                    onToggled: root.setWorkshopFilterExclusion(workshopFilterGroup.filterData.id, checked)
+                                }
+                                Kirigami.Separator { Layout.fillWidth: true }
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                QQC2.Button {
+                    text: "Sign in with Steam"
+                    enabled: control.connected && !control.busy
+                    onClicked: control.beginSteamLogin()
+                }
+                QQC2.Button {
+                    text: "Sign out of Steam"
+                    enabled: control.connected && !control.busy
+                    onClicked: control.signOutSteam()
+                }
+                QQC2.Button {
+                    text: "Cancel"
+                    visible: control.qrImage.length > 0
+                    onClicked: control.cancelSteamLogin()
+                }
+                Item { Layout.fillWidth: true }
+                QQC2.Label { text: control.workshopItems.length + " results"; opacity: 0.7 }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                visible: control.qrImage.length > 0
+                spacing: Kirigami.Units.largeSpacing
+                Image {
+                    Layout.preferredWidth: 112
+                    Layout.preferredHeight: 112
+                    source: control.qrImage
+                    fillMode: Image.PreserveAspectFit
+                }
+                QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: control.loginStatus }
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: control.qrImage.length === 0 && control.loginStatus.length > 0
+                text: control.loginStatus
+                wrapMode: Text.Wrap
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                text: "Subscriptions are handled by Steam. Keep the Steam desktop client running so it can download subscribed items."
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: Kirigami.Units.largeSpacing
+                GridView {
+                    id: workshopGrid
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: 360
+                    clip: true
+                    cellWidth: Math.max(180, Math.min(250, width / Math.max(1, Math.floor(width / 220))))
+                    cellHeight: 190
+                    model: control.workshopItems
+                    currentIndex: -1
+                    boundsBehavior: Flickable.StopAtBounds
+                    delegate: QQC2.ItemDelegate {
+                        width: workshopGrid.cellWidth - Kirigami.Units.smallSpacing
+                        height: workshopGrid.cellHeight - Kirigami.Units.smallSpacing
+                        padding: Kirigami.Units.smallSpacing
+                        highlighted: String(control.workshopDetails.id || "") === String(modelData.id)
+                        onClicked: control.loadWorkshopDetails(String(modelData.id))
+                        contentItem: ColumnLayout {
+                            spacing: Kirigami.Units.smallSpacing
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 112
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Kirigami.Units.smallSpacing
+                                    color: Kirigami.Theme.alternateBackgroundColor
+                                }
+                                Image {
+                                    anchors.fill: parent
+                                    source: modelData.preview || ""
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    cache: true
+                                }
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.margins: Kirigami.Units.smallSpacing
+                                    radius: 3
+                                    color: Qt.rgba(0, 0, 0, 0.72)
+                                    width: typeLabel.implicitWidth + 10
+                                    height: typeLabel.implicitHeight + 4
+                                    QQC2.Label {
+                                        id: typeLabel
+                                        anchors.centerIn: parent
+                                        text: String(modelData.type || "wallpaper").toUpperCase()
+                                        color: "white"
+                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    }
+                                }
+                            }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: modelData.title || ""
+                                font.bold: true
+                                maximumLineCount: 2
+                                wrapMode: Text.Wrap
+                                elide: Text.ElideRight
+                            }
+                            RowLayout {
                                 Layout.fillWidth: true
                                 QQC2.Label {
                                     Layout.fillWidth: true
-                                    text: modelData.title
-                                    font.bold: true
-                                    wrapMode: Text.Wrap
-                                    maximumLineCount: 2
+                                    text: modelData.author || ""
+                                    opacity: 0.7
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    elide: Text.ElideRight
                                 }
                                 QQC2.Label {
-                                    text: modelData.author
+                                    text: modelData.subscribed ? "Subscribed" : ""
+                                    visible: Boolean(modelData.subscribed)
+                                    color: Kirigami.Theme.positiveTextColor
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                }
+                            }
+                        }
+                    }
+                    QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+                }
+                QQC2.ScrollView {
+                    Layout.preferredWidth: 340
+                    Layout.minimumWidth: 280
+                    Layout.fillHeight: true
+                    clip: true
+                    ColumnLayout {
+                        width: parent.width
+                        spacing: Kirigami.Units.mediumSpacing
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: control.workshopDetails.id === undefined
+                            text: "Select a Workshop item to preview its details."
+                            opacity: 0.7
+                            wrapMode: Text.Wrap
+                        }
+                        Image {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 190
+                            source: control.workshopDetails.preview || ""
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                            visible: control.workshopDetails.id !== undefined
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: control.workshopDetails.id !== undefined
+                            text: control.workshopDetails.title || ""
+                            font.bold: true
+                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.15
+                            wrapMode: Text.Wrap
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: control.workshopDetails.id !== undefined
+                            text: (control.workshopDetails.type || "") +
+                                  (control.workshopDetails.width > 0 ? " · " +
+                                   control.workshopDetails.width + "×" + control.workshopDetails.height : "")
+                            opacity: 0.7
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: control.workshopDetails.id !== undefined
+                            text: "By " + (control.workshopDetails.author || "Unknown author")
+                            wrapMode: Text.Wrap
+                        }
+                        QQC2.Button {
+                            Layout.fillWidth: true
+                            visible: control.workshopDetails.id !== undefined
+                            text: control.workshopDetails.subscribed ? "Unsubscribe" : "Subscribe"
+                            enabled: control.connected && !control.busy
+                            onClicked: control.subscribeWorkshopItem(
+                                           String(control.workshopDetails.id),
+                                           !Boolean(control.workshopDetails.subscribed))
+                        }
+                        QQC2.Button {
+                            Layout.fillWidth: true
+                            visible: String(control.workshopDetails.webUrl || "").length > 0
+                            text: "Open Workshop page"
+                            onClicked: Qt.openUrlExternally(control.workshopDetails.webUrl)
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: String(control.workshopDetails.description || "").length > 0
+                            text: control.workshopDetails.description || ""
+                            wrapMode: Text.Wrap
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: (control.workshopDetails.tags || []).length > 0
+                            text: "Tags"
+                            font.bold: true
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: Kirigami.Units.smallSpacing
+                            Repeater {
+                                model: control.workshopDetails.tags || []
+                                delegate: QQC2.Label {
+                                    text: modelData
+                                    padding: 5
+                                    background: Rectangle {
+                                        radius: Kirigami.Units.smallSpacing
+                                        color: Kirigami.Theme.alternateBackgroundColor
+                                    }
+                                }
+                            }
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: (control.workshopDetails.fields || []).length > 0
+                            text: "Statistics and details"
+                            font.bold: true
+                        }
+                        Repeater {
+                            model: control.workshopDetails.fields || []
+                            delegate: RowLayout {
+                                Layout.fillWidth: true
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    text: modelData.label || modelData.key
                                     opacity: 0.7
                                 }
-                                QQC2.Button {
-                                    text: modelData.subscribed ? "Unsubscribe" : "Subscribe"
-                                    enabled: control.connected
-                                    onClicked: control.subscribeWorkshopItem(
-                                                   modelData.id, !modelData.subscribed)
+                                QQC2.Label {
+                                    text: modelData.value || ""
+                                    font.bold: true
                                 }
                             }
                         }
                     }
                 }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                QQC2.Button {
+                    text: "Load more"
+                    visible: control.workshopHasMore
+                    enabled: control.connected && !control.busy
+                    onClicked: root.searchWorkshop(true)
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    visible: control.error.length > 0
+                    text: control.error
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.Wrap
+                }
+            }
+        }
 
+        QQC2.ScrollView {
+            clip: true
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            ColumnLayout {
+                width: parent.width
+                spacing: Kirigami.Units.largeSpacing
+                QQC2.Label { Layout.fillWidth: true; text: "Playback and audio"; font.bold: true }
+                QQC2.CheckBox {
+                    text: "Enable wallpaper audio"
+                    checked: Boolean(control.globalSettings.master_audio_enabled)
+                    onToggled: control.setGlobalSetting("master_audio_enabled", checked)
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    QQC2.Label { Layout.fillWidth: true; text: "Master volume" }
+                    QQC2.Label {
+                        text: Number(control.globalSettings.master_volume === undefined ? 100 :
+                                     control.globalSettings.master_volume) + "%"
+                    }
+                }
+                QQC2.Slider {
+                    Layout.fillWidth: true
+                    from: 0
+                    to: 100
+                    stepSize: 1
+                    value: Number(control.globalSettings.master_volume === undefined ? 100 :
+                                  control.globalSettings.master_volume)
+                    onPressedChanged: {
+                        if (!pressed) control.setGlobalSetting("master_volume", Math.round(value));
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    QQC2.Label { Layout.fillWidth: true; text: "Audio fade duration" }
+                    QQC2.Label { text: Number(control.globalSettings.audio_fade_ms || 0) + " ms" }
+                }
+                QQC2.Slider {
+                    Layout.fillWidth: true
+                    from: 0
+                    to: 3000
+                    stepSize: 50
+                    value: Number(control.globalSettings.audio_fade_ms || 250)
+                    onPressedChanged: {
+                        if (!pressed) control.setGlobalSetting("audio_fade_ms", Math.round(value));
+                    }
+                }
+                Kirigami.Separator { Layout.fillWidth: true }
+                QQC2.Label { Layout.fillWidth: true; text: "Playback behavior"; font.bold: true }
+                RowLayout {
+                    Layout.fillWidth: true
+                    QQC2.Label { Layout.fillWidth: true; text: "Queue mode" }
+                    QQC2.ComboBox {
+                        Layout.preferredWidth: 210
+                        model: [
+                            { label: "Sequential", value: "sequential" },
+                            { label: "Shuffle", value: "shuffle" },
+                            { label: "Random", value: "random" }
+                        ]
+                        textRole: "label"
+                        valueRole: "value"
+                        Component.onCompleted: {
+                            const index = indexOfValue(String(control.globalSettings.queue_mode || "sequential"));
+                            if (index >= 0) currentIndex = index;
+                        }
+                        onActivated: control.setGlobalSetting("queue_mode", String(currentValue))
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    QQC2.Label { Layout.fillWidth: true; text: "Automatic rotation interval" }
+                    QQC2.Label {
+                        text: Number(control.globalSettings.rotation_secs || 0) === 0
+                              ? "Off" : Number(control.globalSettings.rotation_secs) + " s"
+                    }
+                }
+                QQC2.Slider {
+                    Layout.fillWidth: true
+                    from: 0
+                    to: 3600
+                    stepSize: 30
+                    value: Number(control.globalSettings.rotation_secs || 0)
+                    onPressedChanged: {
+                        if (!pressed) control.setGlobalSetting("rotation_secs", Math.round(value));
+                    }
+                }
+                Kirigami.Separator { Layout.fillWidth: true }
+                QQC2.Label { Layout.fillWidth: true; text: "System integration"; font.bold: true }
+                QQC2.CheckBox {
+                    text: "Mute wallpapers while another application plays audio"
+                    checked: Boolean(control.globalSettings.mute_when_other_audio)
+                    onToggled: control.setGlobalSetting("mute_when_other_audio", checked)
+                }
+                QQC2.CheckBox {
+                    text: "Allow audio-responsive wallpapers to capture system audio"
+                    checked: Boolean(control.globalSettings.audio_capture_enabled)
+                    onToggled: control.setGlobalSetting("audio_capture_enabled", checked)
+                }
+                QQC2.CheckBox {
+                    text: "Forward pointer input to interactive wallpapers"
+                    checked: Boolean(control.globalSettings.pointer_forwarding_enabled)
+                    onToggled: control.setGlobalSetting("pointer_forwarding_enabled", checked)
+                }
+                QQC2.CheckBox {
+                    text: "Use a separate renderer for each display"
+                    checked: Boolean(control.globalSettings.duplicate_renderers_for_same_wallpaper)
+                    onToggled: control.setGlobalSetting("duplicate_renderers_for_same_wallpaper", checked)
+                }
+                Kirigami.Separator { Layout.fillWidth: true }
+                QQC2.Label { Layout.fillWidth: true; text: "Service"; font.bold: true }
+                QQC2.CheckBox {
+                    text: "Show plugin update notifications"
+                    checked: Boolean(control.globalSettings.plugin_update_notifications)
+                    onToggled: control.setGlobalSetting("plugin_update_notifications", checked)
+                }
+                QQC2.CheckBox {
+                    text: "Hide the Waywallen tray icon"
+                    checked: Boolean(control.globalSettings.hide_tray_icon)
+                    onToggled: control.setGlobalSetting("hide_tray_icon", checked)
+                }
+                QQC2.CheckBox {
+                    text: "Enable debug logging"
+                    checked: Boolean(control.globalSettings.debug_logging_enabled)
+                    onToggled: control.setGlobalSetting("debug_logging_enabled", checked)
+                }
+                Kirigami.Separator { Layout.fillWidth: true }
+                QQC2.Label { Layout.fillWidth: true; text: "Video renderer"; font.bold: true }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    text: "These settings are shared by all video wallpapers."
+                    opacity: 0.7
+                    wrapMode: Text.Wrap
+                }
+                Repeater {
+                    model: control.videoSettings
+                    delegate: Loader {
+                        Layout.fillWidth: true
+                        visible: modelData.key !== "custom_extent" ||
+                                 String(root.videoSettingValue("resolution")) === "-1"
+                        sourceComponent: {
+                            if (modelData.choices && modelData.choices.length > 0) return rendererChoiceEditor;
+                            if (modelData.type === "bool") return rendererBoolEditor;
+                            if (modelData.type === "u32" || modelData.type === "i32" ||
+                                modelData.type === "f32") return rendererSliderEditor;
+                            return rendererTextEditor;
+                        }
+                        Component {
+                            id: rendererBoolEditor
+                            QQC2.CheckBox {
+                                text: modelData.label
+                                checked: Boolean(modelData.value)
+                                onToggled: control.setVideoSetting(modelData.key, checked)
+                            }
+                        }
+                        Component {
+                            id: rendererSliderEditor
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    QQC2.Label { Layout.fillWidth: true; text: modelData.label }
+                                    QQC2.Label { text: Number(modelData.value).toLocaleString() }
+                                }
+                                QQC2.Slider {
+                                    Layout.fillWidth: true
+                                    from: modelData.min !== "" ? Number(modelData.min) : 0
+                                    to: modelData.max !== "" ? Number(modelData.max) : 100
+                                    stepSize: modelData.step !== "" ? Math.max(0.001, Number(modelData.step)) : 1
+                                    value: Number(modelData.value)
+                                    onPressedChanged: {
+                                        if (!pressed) control.setVideoSetting(modelData.key, value);
+                                    }
+                                }
+                            }
+                        }
+                        Component {
+                            id: rendererChoiceEditor
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                QQC2.Label { text: modelData.label }
+                                QQC2.ComboBox {
+                                    Layout.fillWidth: true
+                                    textRole: "label"
+                                    valueRole: "value"
+                                    model: modelData.choices.map(function(value) {
+                                        return {
+                                            label: root.videoChoiceLabel(modelData.key, value),
+                                            value: String(value)
+                                        };
+                                    })
+                                    Component.onCompleted: {
+                                        const index = indexOfValue(String(modelData.value));
+                                        if (index >= 0) currentIndex = index;
+                                    }
+                                    onActivated: control.setVideoSetting(modelData.key, String(currentValue))
+                                }
+                            }
+                        }
+                        Component {
+                            id: rendererTextEditor
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                QQC2.Label { text: modelData.label }
+                                QQC2.TextField {
+                                    Layout.fillWidth: true
+                                    text: String(modelData.value)
+                                    onEditingFinished: control.setVideoSetting(modelData.key, text)
+                                }
+                            }
+                        }
+                    }
+                }
                 Kirigami.InlineMessage {
                     Layout.fillWidth: true
                     visible: control.error.length > 0

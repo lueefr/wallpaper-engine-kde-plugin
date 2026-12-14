@@ -172,7 +172,7 @@ jobs:
       - name: Compute immutable native Waywallen cache key
         id: waywallen-cache-key
         env:
-          CACHE_KEY: waywallen-native-build-v2-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('distribution/.github/workflows/build-integrated-bundle.yml', 'distribution/scripts/build-waywallen-runtime.sh') }}
+          CACHE_KEY: waywallen-native-build-v2-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('distribution/.github/workflows/build-integrated-bundle.yml', 'distribution/scripts/build-waywallen-runtime.sh', 'distribution/scripts/apply-waywallen-video-fallback.sh') }}
         run: printf 'key=%s\n' "$CACHE_KEY" >> "$GITHUB_OUTPUT"
       - name: Restore native Waywallen build and artifact cache
         id: waywallen-cache

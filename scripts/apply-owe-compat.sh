@@ -41,6 +41,17 @@ fi
 
 git -C "$repo_dir" apply "$patch_file"
 
+metadata_patch="$script_dir/../patches/open-wallpaper-engine/0002-workshop-statistics.patch"
+if [[ ! -f "$metadata_patch" ]]; then
+    printf 'Workshop metadata patch not found: %s\\n' "$metadata_patch" >&2
+    exit 1
+fi
+if ! git -C "$repo_dir" apply --check "$metadata_patch"; then
+    printf 'Workshop metadata patch does not apply cleanly.\\n' >&2
+    exit 1
+fi
+git -C "$repo_dir" apply "$metadata_patch"
+
 python3 - "$repo_dir/scripts/build_waywallen_plugin.sh" <<'PY'
 import pathlib
 import sys

@@ -94,6 +94,7 @@ bool WaywallenControl::decodeFields(const QByteArray& data, QVector<Field>& resu
     const auto* cursor = reinterpret_cast<const uchar*>(data.constData());
     const auto* end = cursor + data.size();
     while (cursor < end) {
+        const auto* fieldStart = cursor;
         quint64 key = 0;
         if (!readVarint(cursor, end, key) || key == 0) return false;
         Field field;
@@ -123,6 +124,8 @@ bool WaywallenControl::decodeFields(const QByteArray& data, QVector<Field>& resu
         default:
             return false;
         }
+        field.raw = QByteArray(reinterpret_cast<const char*>(fieldStart),
+                               qsizetype(cursor - fieldStart));
         result.push_back(std::move(field));
     }
     return true;
@@ -161,6 +164,26 @@ const WaywallenControl::Field* WaywallenControl::findField(
         if (field.number == number) return &field;
     }
     return nullptr;
+}
+
+QByteArray WaywallenControl::replaceField(
+    const QByteArray& message, quint32 number, const QByteArray& replacement) {
+    QVector<Field> fields;
+    if (!decodeFields(message, fields)) return message;
+    QByteArray output;
+    bool inserted = false;
+    for (const auto& field : fields) {
+        if (field.number == number) {
+            if (!inserted) {
+                output.append(replacement);
+                inserted = true;
+            }
+        } else {
+            output.append(field.raw);
+        }
+    }
+    if (!inserted) output.append(replacement);
+    return output;
 }
 
 QString WaywallenControl::stringField(const QVector<Field>& fields, quint32 number) {
@@ -445,6 +468,83 @@ void WaywallenControl::setVideoSetting(const QString& key, const QVariant& value
         wireValue = value.toString();
     m_pluginSettings[QStringLiteral("waywallen-video")].insert(key, wireValue);
 
+    saveSettings(QStringLiteral("video_setting_set:") + key);
+}
+
+void WaywallenControl::setGlobalSetting(const QString& key, const QVariant& value) {
+    if (!m_settingsLoaded || !m_hasGlobalSettings || key.isEmpty()) {
+        setError(tr("Global settings have not been loaded yet."));
+        return;
+    }
+    QVariantMap updated = m_globalSettingsMap;
+    QByteArray replacement;
+    bool valid = true;
+    const bool boolean = value.toBool();
+
+    if (key == QStringLiteral("queue_mode")) {
+        const QString mode = value.toString();
+        if (mode != QStringLiteral("sequential") &&
+            mode != QStringLiteral("shuffle") &&
+            mode != QStringLiteral("random")) valid = false;
+        else {
+            updated.insert(key, mode);
+            appendString(replacement, 11, mode);
+            m_globalSettings = replaceField(m_globalSettings, 11, replacement);
+        }
+    } else if (key == QStringLiteral("rotation_secs")) {
+        const uint seconds = qBound(0u, value.toUInt(), 86400u);
+        updated.insert(key, seconds);
+        appendInteger(replacement, 12, seconds);
+        m_globalSettings = replaceField(m_globalSettings, 12, replacement);
+    } else if (key == QStringLiteral("audio_fade_ms")) {
+        const uint milliseconds = qBound(0u, value.toUInt(), 10000u);
+        updated.insert(key, milliseconds);
+        appendInteger(replacement, 17, milliseconds);
+        m_globalSettings = replaceField(m_globalSettings, 17, replacement);
+    } else if (key == QStringLiteral("plugin_update_notifications")) {
+        updated.insert(key, boolean);
+        appendInteger(replacement, 18, boolean ? 0 : 1);
+        m_globalSettings = replaceField(m_globalSettings, 18, replacement);
+    } else if (key == QStringLiteral("duplicate_renderers_for_same_wallpaper") ||
+               key == QStringLiteral("mute_when_other_audio") ||
+               key == QStringLiteral("audio_capture_enabled") ||
+               key == QStringLiteral("pointer_forwarding_enabled") ||
+               key == QStringLiteral("hide_tray_icon") ||
+               key == QStringLiteral("debug_logging_enabled")) {
+        const QHash<QString, quint32> tags {
+            {QStringLiteral("duplicate_renderers_for_same_wallpaper"), 19},
+            {QStringLiteral("mute_when_other_audio"), 21},
+            {QStringLiteral("audio_capture_enabled"), 22},
+            {QStringLiteral("pointer_forwarding_enabled"), 25},
+            {QStringLiteral("hide_tray_icon"), 26},
+            {QStringLiteral("debug_logging_enabled"), 27}
+        };
+        updated.insert(key, boolean);
+        appendInteger(replacement, tags.value(key), boolean ? 1 : 0);
+        m_globalSettings = replaceField(m_globalSettings, tags.value(key), replacement);
+    } else if (key == QStringLiteral("master_audio_enabled") ||
+               key == QStringLiteral("master_volume")) {
+        if (key == QStringLiteral("master_audio_enabled")) updated.insert(key, boolean);
+        else updated.insert(key, qBound(0, value.toInt(), 100));
+        QByteArray renderer;
+        appendInteger(renderer, 1, updated.value(QStringLiteral("master_audio_enabled"), true).toBool() ? 1 : 0);
+        appendInteger(renderer, 2, updated.value(QStringLiteral("master_volume"), 100).toUInt());
+        const QString output = updated.value(QStringLiteral("audio_output")).toString();
+        if (!output.isEmpty()) appendString(renderer, 3, output);
+        appendBytes(replacement, 20, renderer);
+        m_globalSettings = replaceField(m_globalSettings, 20, replacement);
+    } else valid = false;
+
+    if (!valid) {
+        setError(tr("Unsupported global setting: %1").arg(key));
+        return;
+    }
+    m_globalSettingsMap = updated;
+    emit globalSettingsChanged();
+    saveSettings(QStringLiteral("global_setting_set:") + key);
+}
+
+void WaywallenControl::saveSettings(const QString& operation) {
     QByteArray body;
     appendBytes(body, 1, m_globalSettings);
     for (auto plugin = m_pluginSettings.cbegin(); plugin != m_pluginSettings.cend(); ++plugin) {
@@ -462,10 +562,17 @@ void WaywallenControl::setVideoSetting(const QString& key, const QVariant& value
         appendBytes(pluginEntry, 2, pluginSettings);
         appendBytes(body, 2, pluginEntry);
     }
-    sendRequest(25, body, QStringLiteral("video_setting_set:") + key);
+    sendRequest(25, body, operation);
 }
 
 void WaywallenControl::searchWorkshop(const QString& query) {
+    searchWorkshop(query, QString(), {}, {}, {}, false);
+}
+
+void WaywallenControl::searchWorkshop(
+    const QString& query, const QString& sortKey,
+    const QVariantList& requiredTags, const QVariantList& excludedTags,
+    const QVariantMap& filterMatchModes, bool append) {
     if (!m_connected) {
         connectToDaemon();
         return;
@@ -474,13 +581,52 @@ void WaywallenControl::searchWorkshop(const QString& query) {
         setError(tr("The Wallpaper Engine Workshop source is not available."));
         return;
     }
+    if (append && !m_workshopHasMore) return;
+
     QByteArray body;
     appendString(body, 1, m_sourceId);
     appendString(body, 2, query);
-    // Empty sort_key asks the daemon to use the source's first declared sort.
-    // Steam Workshop pagination starts at page 1.
-    appendInteger(body, 4, 1);
+    appendString(body, 3, sortKey);
+    if (!append) m_workshopPage = 1;
+    else ++m_workshopPage;
+    appendInteger(body, 4, m_workshopPage);
+    for (const auto& value : requiredTags) appendString(body, 5, value.toString());
+    for (auto it = filterMatchModes.cbegin(); it != filterMatchModes.cend(); ++it) {
+        QByteArray entry;
+        appendString(entry, 1, it.key());
+        appendString(entry, 2, it.value().toString());
+        appendBytes(body, 7, entry);
+    }
+    for (const auto& value : excludedTags) appendString(body, 8, value.toString());
+
+    m_workshopAppend = append;
+    if (!append) {
+        m_workshopHasMore = false;
+        m_workshopDetails.clear();
+        m_selectedWorkshopId.clear();
+        emit workshopDetailsChanged();
+        emit workshopHasMoreChanged();
+    }
     sendRequest(51, body, QStringLiteral("remote_search"));
+}
+
+void WaywallenControl::loadWorkshopDetails(const QString& itemId) {
+    if (itemId.isEmpty() || m_sourceId.isEmpty()) return;
+    m_selectedWorkshopId = itemId;
+    m_workshopDetails.clear();
+    for (const auto& item : m_workshopItems) {
+        const QVariantMap candidate = item.toMap();
+        if (candidate.value(QStringLiteral("id")).toString() == itemId) {
+            m_workshopDetails = candidate;
+            break;
+        }
+    }
+    m_workshopDetails.insert(QStringLiteral("id"), itemId);
+    emit workshopDetailsChanged();
+    QByteArray body;
+    appendString(body, 1, m_sourceId);
+    appendString(body, 2, itemId);
+    sendRequest(52, body, QStringLiteral("remote_details"));
 }
 
 void WaywallenControl::subscribeWorkshopItem(const QString& itemId, bool subscribed) {
@@ -560,8 +706,12 @@ void WaywallenControl::handleResponse(const QByteArray& payload) {
         if (operation.startsWith(QStringLiteral("wallpaper_property_set:")) ||
             operation.startsWith(QStringLiteral("wallpaper_layout_set:"))) {
             loadWallpaper(operation.section(QLatin1Char(':'), 1));
-        } else if (operation.startsWith(QStringLiteral("video_setting_set:"))) {
+        } else if (operation.startsWith(QStringLiteral("video_setting_set:")) ||
+                   operation.startsWith(QStringLiteral("global_setting_set:"))) {
             sendRequest(24, {}, QStringLiteral("settings_get"));
+        } else if (operation == QStringLiteral("remote_search")) {
+            if (m_workshopAppend && m_workshopPage > 1) --m_workshopPage;
+            m_workshopAppend = false;
         }
         return;
     }
@@ -572,7 +722,8 @@ void WaywallenControl::handleResponse(const QByteArray& payload) {
     } else if (operation == QStringLiteral("settings_get")) {
         const auto* result = findField(response, 24);
         if (result && result->wire == 2) handleSettingsGet(result->bytes);
-    } else if (operation.startsWith(QStringLiteral("video_setting_set:"))) {
+    } else if (operation.startsWith(QStringLiteral("video_setting_set:")) ||
+               operation.startsWith(QStringLiteral("global_setting_set:"))) {
         sendRequest(24, {}, QStringLiteral("settings_get"));
     } else if (operation.startsWith(QStringLiteral("wallpaper_layout_set:"))) {
         loadWallpaper(operation.section(QLatin1Char(':'), 1));
@@ -601,6 +752,9 @@ void WaywallenControl::handleResponse(const QByteArray& payload) {
     } else if (operation == QStringLiteral("remote_search")) {
         const auto* result = findField(response, 51);
         if (result && result->wire == 2) handleRemoteSearch(result->bytes);
+    } else if (operation == QStringLiteral("remote_details")) {
+        const auto* result = findField(response, 52);
+        if (result && result->wire == 2) handleRemoteDetails(result->bytes);
     } else if (operation.startsWith(QStringLiteral("plugin_action:"))) {
         const auto* result = findField(response, 69);
         if (result && result->wire == 2) {
@@ -849,6 +1003,46 @@ void WaywallenControl::handleSettingsGet(const QByteArray& payload) {
         m_pluginSettings.insert(pluginName, values);
     }
 
+    QVariantMap globalValues;
+    globalValues.insert(QStringLiteral("queue_mode"), QStringLiteral("sequential"));
+    globalValues.insert(QStringLiteral("rotation_secs"), 0);
+    globalValues.insert(QStringLiteral("audio_fade_ms"), 250);
+    globalValues.insert(QStringLiteral("plugin_update_notifications"), true);
+    globalValues.insert(QStringLiteral("duplicate_renderers_for_same_wallpaper"), false);
+    globalValues.insert(QStringLiteral("master_audio_enabled"), true);
+    globalValues.insert(QStringLiteral("master_volume"), 100);
+    globalValues.insert(QStringLiteral("mute_when_other_audio"), false);
+    globalValues.insert(QStringLiteral("audio_capture_enabled"), true);
+    globalValues.insert(QStringLiteral("pointer_forwarding_enabled"), true);
+    globalValues.insert(QStringLiteral("hide_tray_icon"), false);
+    globalValues.insert(QStringLiteral("debug_logging_enabled"), false);
+
+    if (!m_globalSettings.isEmpty()) {
+        QVector<Field> globalFields;
+        if (decodeFields(m_globalSettings, globalFields)) {
+            const QString queueMode = stringField(globalFields, 11);
+            if (!queueMode.isEmpty()) globalValues.insert(QStringLiteral("queue_mode"), queueMode);
+            globalValues.insert(QStringLiteral("rotation_secs"), quint32(integerField(globalFields, 12)));
+            globalValues.insert(QStringLiteral("audio_fade_ms"), quint32(integerField(globalFields, 17, 250)));
+            globalValues.insert(QStringLiteral("plugin_update_notifications"), integerField(globalFields, 18) == 0);
+            globalValues.insert(QStringLiteral("duplicate_renderers_for_same_wallpaper"), integerField(globalFields, 19) != 0);
+            globalValues.insert(QStringLiteral("mute_when_other_audio"), integerField(globalFields, 21) != 0);
+            globalValues.insert(QStringLiteral("audio_capture_enabled"), integerField(globalFields, 22, 1) != 0);
+            globalValues.insert(QStringLiteral("pointer_forwarding_enabled"), integerField(globalFields, 25, 1) != 0);
+            globalValues.insert(QStringLiteral("hide_tray_icon"), integerField(globalFields, 26) != 0);
+            globalValues.insert(QStringLiteral("debug_logging_enabled"), integerField(globalFields, 27) != 0);
+            if (const auto* renderer = findField(globalFields, 20); renderer && renderer->wire == 2) {
+                QVector<Field> rendererFields;
+                if (decodeFields(renderer->bytes, rendererFields)) {
+                    globalValues.insert(QStringLiteral("master_audio_enabled"), integerField(rendererFields, 1, 1) != 0);
+                    globalValues.insert(QStringLiteral("master_volume"), quint32(integerField(rendererFields, 2, 100)));
+                    globalValues.insert(QStringLiteral("audio_output"), stringField(rendererFields, 3));
+                }
+            }
+        }
+    }
+    m_globalSettingsMap = globalValues;
+    emit globalSettingsChanged();
     m_settingsLoaded = true;
     rebuildVideoSettings();
 
@@ -966,6 +1160,59 @@ void WaywallenControl::handleRemoteAvailability(const QByteArray& payload) {
             name.contains(QStringLiteral("Wallpaper Engine"), Qt::CaseInsensitive);
         if (isOweSource) {
             if (!id.isEmpty()) m_sourceId = id;
+            QVariantList sorts;
+            QVariantList filters;
+            for (const auto& sourceField : source) {
+                if (sourceField.wire != 2) continue;
+                if (sourceField.number == 4) {
+                    QVector<Field> sort;
+                    if (!decodeFields(sourceField.bytes, sort)) continue;
+                    QVariantMap item;
+                    item.insert(QStringLiteral("key"), stringField(sort, 1));
+                    item.insert(QStringLiteral("label"), stringField(sort, 2));
+                    QVariantList options;
+                    for (const auto& sortField : sort) {
+                        if (sortField.number != 4 || sortField.wire != 2) continue;
+                        QVector<Field> option;
+                        if (!decodeFields(sortField.bytes, option)) continue;
+                        options.push_back(QVariantMap {
+                            {QStringLiteral("key"), stringField(option, 1)},
+                            {QStringLiteral("label"), stringField(option, 2)}
+                        });
+                    }
+                    item.insert(QStringLiteral("options"), options);
+                    if (!item.value(QStringLiteral("key")).toString().isEmpty()) sorts.push_back(item);
+                } else if (sourceField.number == 15) {
+                    QVector<Field> filter;
+                    if (!decodeFields(sourceField.bytes, filter)) continue;
+                    QVariantMap item;
+                    item.insert(QStringLiteral("id"), stringField(filter, 1));
+                    item.insert(QStringLiteral("title"), stringField(filter, 2));
+                    item.insert(QStringLiteral("type"), quint32(integerField(filter, 3)));
+                    item.insert(QStringLiteral("description"), stringField(filter, 5));
+                    item.insert(QStringLiteral("supportsExclusion"), integerField(filter, 12) != 0);
+                    QVariantList options;
+                    for (const auto& filterField : filter) {
+                        if (filterField.number != 4 || filterField.wire != 2) continue;
+                        QVector<Field> option;
+                        if (!decodeFields(filterField.bytes, option)) continue;
+                        options.push_back(QVariantMap {
+                            {QStringLiteral("value"), stringField(option, 1)},
+                            {QStringLiteral("label"), stringField(option, 2)}
+                        });
+                    }
+                    item.insert(QStringLiteral("options"), options);
+                    if (!item.value(QStringLiteral("id")).toString().isEmpty()) filters.push_back(item);
+                }
+            }
+            if (m_workshopSorts != sorts) {
+                m_workshopSorts = sorts;
+                emit workshopSortsChanged();
+            }
+            if (m_workshopFilters != filters) {
+                m_workshopFilters = filters;
+                emit workshopFiltersChanged();
+            }
         }
     }
 }
@@ -978,7 +1225,13 @@ void WaywallenControl::handleRemoteSearch(const QByteArray& payload) {
         setError(error);
         return;
     }
-    QVariantList items;
+    if (!error.isEmpty()) {
+        setError(error);
+        if (m_workshopAppend && m_workshopPage > 1) --m_workshopPage;
+        m_workshopAppend = false;
+        return;
+    }
+    QVariantList items = m_workshopAppend ? m_workshopItems : QVariantList {};
     for (const auto& field : result) {
         if (field.number != 1 || field.wire != 2) continue;
         QVector<Field> item;
@@ -986,20 +1239,34 @@ void WaywallenControl::handleRemoteSearch(const QByteArray& payload) {
         QVariantMap value;
         value.insert(QStringLiteral("id"), stringField(item, 1));
         value.insert(QStringLiteral("title"), stringField(item, 2));
-        value.insert(QStringLiteral("preview"), stringField(item, 3));
+        value.insert(QStringLiteral("preview"), imageUrl(stringField(item, 3)));
         value.insert(QStringLiteral("author"), stringField(item, 4));
         value.insert(QStringLiteral("downloaded"), integerField(item, 5) != 0);
         value.insert(QStringLiteral("sourceId"), stringField(item, 6));
         value.insert(QStringLiteral("type"), stringField(item, 7));
+        value.insert(QStringLiteral("width"), quint32(integerField(item, 9)));
+        value.insert(QStringLiteral("height"), quint32(integerField(item, 10)));
+        QVariantList badges;
+        for (const auto& badgeField : item) {
+            if (badgeField.number != 13 || badgeField.wire != 2) continue;
+            QVector<Field> badge;
+            if (!decodeFields(badgeField.bytes, badge)) continue;
+            badges.push_back(QVariantMap {
+                {QStringLiteral("id"), stringField(badge, 1)},
+                {QStringLiteral("text"), stringField(badge, 2)}
+            });
+        }
+        value.insert(QStringLiteral("badges"), badges);
         items.push_back(value);
     }
     m_workshopItems = items;
+    m_workshopAppend = false;
+    m_workshopHasMore = integerField(result, 2) != 0;
     emit workshopItemsChanged();
+    emit workshopHasMoreChanged();
     setError({});
 
-    // Query subscription state separately. For subscription-only sources,
-    // the search response's "downloaded" flag is always false and must not
-    // be used as a proxy for Steam subscription state.
+    // Subscription state is independent of the downloaded flag from a search result.
     if (!m_workshopItems.isEmpty()) {
         QByteArray body;
         appendString(body, 1, m_sourceId);
@@ -1007,6 +1274,47 @@ void WaywallenControl::handleRemoteSearch(const QByteArray& payload) {
             appendString(body, 2, item.toMap().value(QStringLiteral("id")).toString());
         sendRequest(70, body, QStringLiteral("subscription_status"));
     }
+}
+
+void WaywallenControl::handleRemoteDetails(const QByteArray& payload) {
+    QVector<Field> result;
+    if (!decodeFields(payload, result)) return;
+    const QString error = stringField(result, 4);
+    if (!error.isEmpty()) {
+        setError(error);
+        return;
+    }
+    QVariantMap details = m_workshopDetails;
+    details.insert(QStringLiteral("description"), stringField(result, 1));
+    details.insert(QStringLiteral("size"), stringField(result, 2));
+    details.insert(QStringLiteral("width"), quint32(integerField(result, 5)));
+    details.insert(QStringLiteral("height"), quint32(integerField(result, 6)));
+    details.insert(QStringLiteral("webUrl"), stringField(result, 7));
+    const QString author = stringField(result, 8);
+    if (!author.isEmpty()) details.insert(QStringLiteral("author"), author);
+    details.insert(QStringLiteral("authorAvatar"), stringField(result, 9));
+    details.insert(QStringLiteral("authorUrl"), stringField(result, 11));
+    details.insert(QStringLiteral("authorId"), stringField(result, 12));
+    QVariantList tags;
+    QVariantList fields;
+    for (const auto& field : result) {
+        if (field.number == 3 && field.wire == 2) tags.push_back(text(field.bytes));
+        else if (field.number == 10 && field.wire == 2) {
+            QVector<Field> detailField;
+            if (!decodeFields(field.bytes, detailField)) continue;
+            fields.push_back(QVariantMap {
+                {QStringLiteral("key"), stringField(detailField, 1)},
+                {QStringLiteral("label"), stringField(detailField, 2)},
+                {QStringLiteral("value"), stringField(detailField, 3)},
+                {QStringLiteral("url"), stringField(detailField, 4)}
+            });
+        }
+    }
+    details.insert(QStringLiteral("tags"), tags);
+    details.insert(QStringLiteral("fields"), fields);
+    m_workshopDetails = details;
+    emit workshopDetailsChanged();
+    setError({});
 }
 
 void WaywallenControl::handleSubscriptionStatus(const QByteArray& payload) {
@@ -1035,9 +1343,14 @@ void WaywallenControl::handleSubscriptionStatus(const QByteArray& payload) {
         if (!states.contains(id)) continue;
         value.insert(QStringLiteral("subscribed"), states.value(id));
         item = value;
+        if (id == m_selectedWorkshopId)
+            m_workshopDetails.insert(QStringLiteral("subscribed"), states.value(id));
         changed = true;
     }
-    if (changed) emit workshopItemsChanged();
+    if (changed) {
+        emit workshopItemsChanged();
+        emit workshopDetailsChanged();
+    }
     setError({});
 }
 
