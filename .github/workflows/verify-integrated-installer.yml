@@ -135,6 +135,7 @@ jobs:
           grep -F 'libcxxabi=20.1.8' waywallen/scripts/build_appimage.sh
           grep -F 'libunwind=1.8.3' waywallen/scripts/build_appimage.sh
           grep -F 'build.linker-options=' waywallen/scripts/build_appimage.sh
+          grep -F 'export LIBRARY_PATH="$CONDA_PREFIX/lib' waywallen/scripts/build_appimage.sh
           grep -F 'libjpeg-turbo=3.2.1' waywallen/scripts/build_appimage.sh
 
   display-integration:
