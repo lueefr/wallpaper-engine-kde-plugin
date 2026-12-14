@@ -62,8 +62,7 @@ old_install = r'''    --prefix "$INSTALL_DIR" \
 new_install = r'''    --prefix "$INSTALL_DIR" \
     --config "tools.cmake.search-path=[\"$CONDA_PREFIX\"]" \
     --config "tools.pkg-config.executable=\"/usr/bin/pkg-config\"" \
-    --config "tools.pkg-config.search-path=[\"$CONDA_PREFIX/lib/pkgconfig\"]" \
-    --config "tools.pkg-config.library-path=[\"$CONDA_PREFIX/lib/pkgconfig\"]"'''
+    --config "tools.pkg-config.search-path=[\"$CONDA_PREFIX/lib/pkgconfig\"]"'''
 
 if new_install not in source:
     if old_install not in source:
@@ -79,7 +78,9 @@ grep -Fq 'libjpeg-turbo=3.2.1' "$build_script" \
     || fail "libjpeg-turbo não foi adicionado ao ambiente Conda"
 grep -Fq 'tools.pkg-config.executable=' "$build_script" \
     || fail "o pkg-config nativo não foi configurado"
+grep -Fq 'tools.pkg-config.search-path=' "$build_script" \
+    || fail "o caminho adicional dos metadados Conda não foi configurado"
 grep -Fq 'tools.pkg-config.library-path=' "$build_script" \
-    || fail "o caminho dos metadados pkg-config não foi configurado"
+    && fail "library-path não pode substituir os caminhos pkg-config nativos do sistema"
 
 printf 'Compatibilidade de build aplicada: libjxl opcional e pkg-config nativo com libjpeg-turbo Conda.\n'
