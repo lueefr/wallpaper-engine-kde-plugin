@@ -32,7 +32,7 @@ jobs:
           import re
 
           source = pathlib.Path("install.sh").read_text(encoding="utf-8")
-          programs = re.findall(r"<<'PY'[^\\n]*\\n(.*?)\\nPY(?=\\n|$)", source, re.S)
+          programs = re.findall(r"<<'PY'[^\n]*\n(.*?)\nPY(?=\n|$)", source, re.S)
           if not programs:
               raise SystemExit("No embedded Python programs found")
           for index, program in enumerate(programs, start=1):
