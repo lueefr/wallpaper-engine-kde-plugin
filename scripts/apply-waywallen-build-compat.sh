@@ -50,7 +50,12 @@ old_packages = (
     '    "mesa-libgbm-devel-conda-' + dollar + '{CONDA_GBM_ARCH}=23.1.4"\n'
     ')'
 )
-new_packages = old_packages[:-1] + '    "libjpeg-turbo=3.2.1"\n)'
+new_packages = (
+    old_packages[:-1]
+    + '    "libjpeg-turbo=3.2.1"\n'
+    + '    "clangdev=22"\n'
+    + ')'
+)
 
 if new_packages not in source:
     if old_packages not in source:
@@ -76,6 +81,8 @@ git -C "$waywallen_dir" diff --check
 
 grep -Fq 'libjpeg-turbo=3.2.1' "$build_script" \
     || fail "libjpeg-turbo não foi adicionado ao ambiente Conda"
+grep -Fq 'clangdev=22' "$build_script" \
+    || fail "clangdev não foi adicionado ao ambiente Conda"
 grep -Fq 'tools.pkg-config.executable=' "$build_script" \
     || fail "o pkg-config nativo não foi configurado"
 grep -Fq 'tools.pkg-config.search-path=' "$build_script" \
