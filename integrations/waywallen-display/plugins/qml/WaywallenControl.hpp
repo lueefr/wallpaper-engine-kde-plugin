@@ -2,6 +2,7 @@
 
 #include <QAbstractSocket>
 #include <QHash>
+#include <QMap>
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
@@ -22,6 +23,7 @@ class WaywallenControl : public QObject {
     Q_PROPERTY(QVariantList libraries READ libraries NOTIFY librariesChanged)
     Q_PROPERTY(QVariantMap selectedWallpaper READ selectedWallpaper NOTIFY selectedWallpaperChanged)
     Q_PROPERTY(QVariantList workshopItems READ workshopItems NOTIFY workshopItemsChanged)
+    Q_PROPERTY(QVariantList videoSettings READ videoSettings NOTIFY videoSettingsChanged)
     Q_PROPERTY(QString qrImage READ qrImage NOTIFY qrImageChanged)
     Q_PROPERTY(QString loginStatus READ loginStatus NOTIFY loginStatusChanged)
 
@@ -36,6 +38,7 @@ public:
     QVariantList libraries() const { return m_libraries; }
     QVariantMap selectedWallpaper() const { return m_selectedWallpaper; }
     QVariantList workshopItems() const { return m_workshopItems; }
+    QVariantList videoSettings() const { return m_videoSettings; }
     QString qrImage() const { return m_qrImage; }
     QString loginStatus() const { return m_loginStatus; }
 
@@ -54,6 +57,8 @@ public:
                                                 const QString& value);
     Q_INVOKABLE void resetWallpaperProperty(const QString& wallpaperId,
                                             const QString& key);
+    Q_INVOKABLE void setWallpaperLayout(const QString& wallpaperId, int fillMode);
+    Q_INVOKABLE void setVideoSetting(const QString& key, const QVariant& value);
     Q_INVOKABLE void searchWorkshop(const QString& query);
     Q_INVOKABLE void subscribeWorkshopItem(const QString& itemId, bool subscribed);
     Q_INVOKABLE void beginSteamLogin();
@@ -69,6 +74,7 @@ signals:
     void librariesChanged();
     void selectedWallpaperChanged();
     void workshopItemsChanged();
+    void videoSettingsChanged();
     void qrImageChanged();
     void loginStatusChanged();
 
@@ -109,6 +115,9 @@ private:
     void updateBusy();
     void handleWallpaperList(const QByteArray& payload);
     void handleWallpaperGet(const QByteArray& payload);
+    void handleRendererPluginList(const QByteArray& payload);
+    void handleSettingsGet(const QByteArray& payload);
+    void rebuildVideoSettings();
     void handleDisplayList(const QByteArray& payload);
     void handleLibraryList(const QByteArray& payload);
     void handleLibraryAutoDetect(const QByteArray& payload);
@@ -136,5 +145,12 @@ private:
     QVariantList m_displays;
     QVariantList m_libraries;
     QVariantList m_workshopItems;
+    QVariantList m_videoSettings;
     QVariantMap m_selectedWallpaper;
+    QHash<QString, QVariantMap> m_videoSchema;
+    QMap<QString, QMap<QString, QString>> m_pluginSettings;
+    QByteArray m_globalSettings;
+    quint32 m_defaultFillMode { 3 };
+    bool m_settingsLoaded {};
+    bool m_hasGlobalSettings {};
 };

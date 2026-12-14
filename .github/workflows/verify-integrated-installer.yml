@@ -272,6 +272,12 @@ jobs:
           grep -F 'implicitWidth: 960' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'GridView {' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           ! grep -F 'clearButtonEnabled' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'Fit to resolution' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'Stretch to resolution' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'Keep original resolution (1:1)' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'ColorDialog {' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'control.setWallpaperLayout' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'control.setVideoSetting' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'onTextEdited: root.libraryFilter = text' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'text: "Clear"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'onClicked: root.libraryFilter = ""' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml

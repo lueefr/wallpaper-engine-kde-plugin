@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QUrl>
 #include <QWebSocketProtocol>
 #include <algorithm>
@@ -22,6 +23,7 @@ QString propertyText(const QJsonValue& value) {
     if (value.isBool()) return value.toBool() ? QStringLiteral("true") : QStringLiteral("false");
     if (value.isDouble()) return QString::number(value.toDouble(), 'g', 15);
     if (value.isNull() || value.isUndefined()) return {};
+    if (value.isArray()) return QString::fromUtf8(QJsonDocument(value.toArray()).toJson(QJsonDocument::Compact));
     return QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact));
 }
 
@@ -39,6 +41,22 @@ QVariant parseOverride(const QString& type, const QString& value, const QVariant
         bool ok = false;
         const double number = value.toDouble(&ok);
         return ok ? QVariant(number) : fallback;
+    }
+    if (type == QStringLiteral("color")) {
+        const QJsonDocument document = QJsonDocument::fromJson(value.toUtf8());
+        if (document.isArray()) return document.array().toVariantList();
+        QString normalized = value;
+        normalized.remove(QLatin1Char('['));
+        normalized.remove(QLatin1Char(']'));
+        const auto parts = normalized.split(QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts);
+        QVariantList channels;
+        for (const auto& part : parts) {
+            bool ok = false;
+            const double channel = part.toDouble(&ok);
+            if (!ok) return fallback;
+            channels.push_back(channel);
+        }
+        return channels.size() >= 3 ? QVariant(channels) : fallback;
     }
     return value;
 }
@@ -178,6 +196,8 @@ QVariant WaywallenControl::parsePropertyValue(const QString& type, const QVarian
         const double number = value.toDouble(&ok);
         return ok ? QVariant(number) : QVariant(0.0);
     }
+    if (type == QStringLiteral("color") && value.metaType().id() != QMetaType::QVariantList)
+        return parseOverride(type, value.toString(), QVariantList {0.0, 0.0, 0.0, 1.0});
     return value;
 }
 
@@ -196,6 +216,15 @@ QVariantMap WaywallenControl::wallpaperFromFields(const QVector<Field>& fields) 
     result.insert(QStringLiteral("rating"), stringField(fields, 10));
     result.insert(QStringLiteral("description"), stringField(fields, 14));
     result.insert(QStringLiteral("externalId"), stringField(fields, 15));
+    const bool layoutOverrideSet = integerField(fields, 17) != 0;
+    quint32 layoutMode = 0;
+    if (const auto* layout = findField(fields, 16); layout && layout->wire == 2) {
+        QVector<Field> layoutFields;
+        if (decodeFields(layout->bytes, layoutFields))
+            layoutMode = quint32(integerField(layoutFields, 1));
+    }
+    result.insert(QStringLiteral("layoutOverrideSet"), layoutOverrideSet);
+    result.insert(QStringLiteral("layoutMode"), layoutMode);
 
     QVariantList tags;
     for (const auto& field : fields) {
@@ -298,6 +327,8 @@ void WaywallenControl::refresh() {
     sendRequest(26, {}, QStringLiteral("library_list"));
     sendRequest(19, {}, QStringLiteral("wallpaper_list"));
     sendRequest(50, QByteArray::fromHex("0801"), QStringLiteral("remote_availability"));
+    sendRequest(18, {}, QStringLiteral("renderer_plugin_list"));
+    sendRequest(24, {}, QStringLiteral("settings_get"));
 }
 
 void WaywallenControl::refreshWallpapers() {
@@ -384,6 +415,54 @@ void WaywallenControl::resetWallpaperProperty(
     appendString(body, 2, key);
     appendInteger(body, 4, 1);
     sendRequest(43, body, QStringLiteral("wallpaper_property_set:") + wallpaperId);
+}
+
+void WaywallenControl::setWallpaperLayout(const QString& wallpaperId, int fillMode) {
+    if (wallpaperId.isEmpty()) return;
+    if (fillMode != 1 && fillMode != 2 && fillMode != 7) {
+        setError(tr("Unsupported display scaling mode."));
+        return;
+    }
+    QByteArray layout;
+    appendInteger(layout, 1, quint64(fillMode));
+    QByteArray body;
+    appendString(body, 1, wallpaperId);
+    appendBytes(body, 3, layout);
+    sendRequest(59, body, QStringLiteral("wallpaper_layout_set:") + wallpaperId);
+}
+
+void WaywallenControl::setVideoSetting(const QString& key, const QVariant& value) {
+    if (key.isEmpty() || !m_videoSchema.contains(key)) return;
+    if (!m_settingsLoaded || !m_hasGlobalSettings) {
+        setError(tr("Video renderer settings have not been loaded yet."));
+        return;
+    }
+
+    QString wireValue;
+    if (value.metaType().id() == QMetaType::Bool)
+        wireValue = value.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+    else
+        wireValue = value.toString();
+    m_pluginSettings[QStringLiteral("waywallen-video")].insert(key, wireValue);
+
+    QByteArray body;
+    appendBytes(body, 1, m_globalSettings);
+    for (auto plugin = m_pluginSettings.cbegin(); plugin != m_pluginSettings.cend(); ++plugin) {
+        QByteArray values;
+        for (auto setting = plugin.value().cbegin(); setting != plugin.value().cend(); ++setting) {
+            QByteArray mapEntry;
+            appendString(mapEntry, 1, setting.key());
+            appendString(mapEntry, 2, setting.value());
+            appendBytes(values, 1, mapEntry);
+        }
+        QByteArray pluginSettings;
+        appendBytes(pluginSettings, 1, values);
+        QByteArray pluginEntry;
+        appendString(pluginEntry, 1, plugin.key());
+        appendBytes(pluginEntry, 2, pluginSettings);
+        appendBytes(body, 2, pluginEntry);
+    }
+    sendRequest(25, body, QStringLiteral("video_setting_set:") + key);
 }
 
 void WaywallenControl::searchWorkshop(const QString& query) {
@@ -478,13 +557,26 @@ void WaywallenControl::handleResponse(const QByteArray& payload) {
         const QString message = stringField(response, 3);
         setError(message.isEmpty() ? tr("Waywallen rejected a control request (%1).").arg(errorCode)
                                   : message);
-        if (operation.startsWith(QStringLiteral("wallpaper_property_set:"))) {
+        if (operation.startsWith(QStringLiteral("wallpaper_property_set:")) ||
+            operation.startsWith(QStringLiteral("wallpaper_layout_set:"))) {
             loadWallpaper(operation.section(QLatin1Char(':'), 1));
+        } else if (operation.startsWith(QStringLiteral("video_setting_set:"))) {
+            sendRequest(24, {}, QStringLiteral("settings_get"));
         }
         return;
     }
 
-    if (operation == QStringLiteral("display_list")) {
+    if (operation == QStringLiteral("renderer_plugin_list")) {
+        const auto* result = findField(response, 18);
+        if (result && result->wire == 2) handleRendererPluginList(result->bytes);
+    } else if (operation == QStringLiteral("settings_get")) {
+        const auto* result = findField(response, 24);
+        if (result && result->wire == 2) handleSettingsGet(result->bytes);
+    } else if (operation.startsWith(QStringLiteral("video_setting_set:"))) {
+        sendRequest(24, {}, QStringLiteral("settings_get"));
+    } else if (operation.startsWith(QStringLiteral("wallpaper_layout_set:"))) {
+        loadWallpaper(operation.section(QLatin1Char(':'), 1));
+    } else if (operation == QStringLiteral("display_list")) {
         const auto* result = findField(response, 23);
         if (result && result->wire == 2) handleDisplayList(result->bytes);
     } else if (operation == QStringLiteral("library_list")) {
@@ -605,6 +697,8 @@ void WaywallenControl::handleWallpaperGet(const QByteArray& payload) {
     QVector<Field> entry;
     if (!decodeFields(entryField->bytes, entry)) return;
     QVariantMap selected = wallpaperFromFields(entry);
+    if (!selected.value(QStringLiteral("layoutOverrideSet")).toBool())
+        selected.insert(QStringLiteral("layoutMode"), m_defaultFillMode);
 
     const QString schemaText = stringField(entry, 12);
     const QString overridesText = stringField(entry, 13);
@@ -650,6 +744,152 @@ void WaywallenControl::handleWallpaperGet(const QByteArray& payload) {
     m_selectedWallpaper = selected;
     selectWallpaper(m_selectedWallpaperId);
     emit selectedWallpaperChanged();
+}
+
+void WaywallenControl::handleRendererPluginList(const QByteArray& payload) {
+    QVector<Field> result;
+    if (!decodeFields(payload, result)) return;
+
+    m_videoSchema.clear();
+    for (const auto& field : result) {
+        if (field.number != 1 || field.wire != 2) continue;
+        QVector<Field> renderer;
+        if (!decodeFields(field.bytes, renderer)) continue;
+        if (stringField(renderer, 1) != QStringLiteral("waywallen-video")) continue;
+
+        for (const auto& settingField : renderer) {
+            if (settingField.number != 6 || settingField.wire != 2) continue;
+            QVector<Field> schema;
+            if (!decodeFields(settingField.bytes, schema)) continue;
+            const QString key = stringField(schema, 1);
+            if (key.isEmpty()) continue;
+
+            QString type;
+            switch (integerField(schema, 2)) {
+            case 1: type = QStringLiteral("u32"); break;
+            case 2: type = QStringLiteral("f32"); break;
+            case 3: type = QStringLiteral("string"); break;
+            case 4: type = QStringLiteral("bool"); break;
+            case 5: type = QStringLiteral("i32"); break;
+            default: continue;
+            }
+
+            QString label = key;
+            if (key == QStringLiteral("loop_file")) label = tr("Loop playback");
+            else if (key == QStringLiteral("hwdec")) label = tr("Hardware decoding");
+            else if (key == QStringLiteral("render_node")) label = tr("Render node");
+            else if (key == QStringLiteral("volume")) label = tr("Volume");
+            else if (key == QStringLiteral("enable_audio")) label = tr("Enable audio");
+            else if (key == QStringLiteral("fps")) label = tr("Frame rate");
+            else if (key == QStringLiteral("resolution")) label = tr("Render resolution");
+            else if (key == QStringLiteral("custom_extent")) label = tr("Custom resolution");
+
+            QVariantMap spec;
+            spec.insert(QStringLiteral("key"), key);
+            spec.insert(QStringLiteral("type"), type);
+            spec.insert(QStringLiteral("label"), label);
+            spec.insert(QStringLiteral("defaultValue"), stringField(schema, 3));
+            spec.insert(QStringLiteral("min"), stringField(schema, 7));
+            spec.insert(QStringLiteral("max"), stringField(schema, 8));
+            spec.insert(QStringLiteral("step"), stringField(schema, 9));
+            spec.insert(QStringLiteral("order"), int(integerField(schema, 12)));
+
+            QVariantList choices;
+            for (const auto& choice : schema) {
+                if (choice.number == 10 && choice.wire == 2)
+                    choices.push_back(text(choice.bytes));
+            }
+            spec.insert(QStringLiteral("choices"), choices);
+            m_videoSchema.insert(key, spec);
+        }
+        break;
+    }
+    rebuildVideoSettings();
+}
+
+void WaywallenControl::handleSettingsGet(const QByteArray& payload) {
+    QVector<Field> result;
+    if (!decodeFields(payload, result)) return;
+
+    m_globalSettings.clear();
+    m_hasGlobalSettings = false;
+    if (const auto* global = findField(result, 1); global && global->wire == 2) {
+        m_hasGlobalSettings = true;
+        m_globalSettings = global->bytes;
+        QVector<Field> globalFields;
+        if (decodeFields(m_globalSettings, globalFields)) {
+            if (const auto* layout = findField(globalFields, 3); layout && layout->wire == 2) {
+                QVector<Field> layoutFields;
+                if (decodeFields(layout->bytes, layoutFields))
+                    m_defaultFillMode = quint32(integerField(layoutFields, 1, 3));
+            }
+        }
+    }
+
+    m_pluginSettings.clear();
+    for (const auto& field : result) {
+        if (field.number != 2 || field.wire != 2) continue;
+        QVector<Field> mapEntry;
+        if (!decodeFields(field.bytes, mapEntry)) continue;
+        const QString pluginName = stringField(mapEntry, 1);
+        const auto* settingsField = findField(mapEntry, 2);
+        if (pluginName.isEmpty() || !settingsField || settingsField->wire != 2) continue;
+
+        QVector<Field> settings;
+        if (!decodeFields(settingsField->bytes, settings)) continue;
+        QMap<QString, QString> values;
+        for (const auto& valueField : settings) {
+            if (valueField.number != 1 || valueField.wire != 2) continue;
+            QVector<Field> valueEntry;
+            if (!decodeFields(valueField.bytes, valueEntry)) continue;
+            const QString key = stringField(valueEntry, 1);
+            if (!key.isEmpty())
+                values.insert(key, stringField(valueEntry, 2));
+        }
+        m_pluginSettings.insert(pluginName, values);
+    }
+
+    m_settingsLoaded = true;
+    rebuildVideoSettings();
+
+    if (!m_selectedWallpaperId.isEmpty() &&
+        !m_selectedWallpaper.value(QStringLiteral("layoutOverrideSet")).toBool()) {
+        m_selectedWallpaper.insert(QStringLiteral("layoutMode"), m_defaultFillMode);
+        emit selectedWallpaperChanged();
+    }
+}
+
+void WaywallenControl::rebuildVideoSettings() {
+    QVariantList items;
+    const auto values = m_pluginSettings.value(QStringLiteral("waywallen-video"));
+    QList<QVariantMap> ordered;
+    ordered.reserve(m_videoSchema.size());
+
+    for (auto it = m_videoSchema.cbegin(); it != m_videoSchema.cend(); ++it) {
+        QVariantMap spec = it.value();
+        const QString key = it.key();
+        const QString raw = values.value(key, spec.value(QStringLiteral("defaultValue")).toString());
+        const QString type = spec.value(QStringLiteral("type")).toString();
+        QVariant value = raw;
+        if (type == QStringLiteral("bool")) {
+            value = raw.compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0 || raw == QStringLiteral("1");
+        } else if (type == QStringLiteral("u32") || type == QStringLiteral("i32") ||
+                   type == QStringLiteral("f32")) {
+            bool ok = false;
+            const double number = raw.toDouble(&ok);
+            value = ok ? QVariant(number) : QVariant(0.0);
+        }
+        spec.insert(QStringLiteral("value"), value);
+        ordered.push_back(spec);
+    }
+
+    std::sort(ordered.begin(), ordered.end(), [](const QVariantMap& left, const QVariantMap& right) {
+        return left.value(QStringLiteral("order")).toInt() < right.value(QStringLiteral("order")).toInt();
+    });
+    for (const auto& item : ordered) items.push_back(item);
+    if (m_videoSettings == items) return;
+    m_videoSettings = items;
+    emit videoSettingsChanged();
 }
 
 void WaywallenControl::handleDisplayList(const QByteArray& payload) {

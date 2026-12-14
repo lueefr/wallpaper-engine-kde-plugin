@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import org.kde.kirigami as Kirigami
 import "Plugin/WaywallenDisplayEmbed" as WW
 
@@ -50,6 +51,47 @@ ColumnLayout {
             targets.push(Number(targetSelector.currentValue));
         }
         control.applyWallpaper(id, targets);
+    }
+
+    function layoutIndex(value) {
+        const mode = Number(value);
+        if (mode === 2) return 0;
+        if (mode === 1) return 1;
+        if (mode === 7) return 2;
+        return -1;
+    }
+
+    function colorFromProperty(value) {
+        const channels = Array.isArray(value) ? value : [0, 0, 0, 1];
+        const channel = function(index, fallback) {
+            const number = Number(channels[index]);
+            return isFinite(number) ? Math.max(0, Math.min(1, number)) : fallback;
+        };
+        return Qt.rgba(channel(0, 0), channel(1, 0), channel(2, 0), channel(3, 1));
+    }
+
+    function colorToWire(value) {
+        return [value.r, value.g, value.b, value.a]
+            .map(function(channel) { return Number(channel).toFixed(4); })
+            .join(" ");
+    }
+
+    function videoSettingValue(key) {
+        const settings = control.videoSettings || [];
+        for (let i = 0; i < settings.length; ++i) {
+            if (settings[i].key === key) return settings[i].value;
+        }
+        return "";
+    }
+
+    function videoChoiceLabel(key, value) {
+        const labels = {
+            loop_file: { "inf": "Loop", "no": "Play once" },
+            hwdec: { "auto": "Automatic", "vaapi": "VA-API", "vulkan": "Vulkan", "none": "Software decoding" },
+            resolution: { "-2": "Automatic", "-1": "Custom", "0": "Original", "1": "720p", "2": "1080p", "3": "1440p", "4": "2160p" }
+        };
+        const options = labels[key];
+        return options && options[String(value)] ? options[String(value)] : String(value);
     }
 
     function propertyLabel(value) {
@@ -311,6 +353,156 @@ ColumnLayout {
                             onClicked: root.applyWallpaper(String(control.selectedWallpaper.id))
                         }
 
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: control.selectedWallpaper.id !== undefined
+                            spacing: Kirigami.Units.smallSpacing
+
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: "Display scaling"
+                                font.bold: true
+                            }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                visible: root.layoutIndex(control.selectedWallpaper.layoutMode) < 0
+                                text: "The current display default is active. Choose a mode to override it."
+                                wrapMode: Text.Wrap
+                                opacity: 0.7
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            }
+                            QQC2.ComboBox {
+                                Layout.fillWidth: true
+                                textRole: "label"
+                                valueRole: "value"
+                                model: [
+                                    { label: "Fit to resolution", value: 2 },
+                                    { label: "Stretch to resolution", value: 1 },
+                                    { label: "Keep original resolution (1:1)", value: 7 }
+                                ]
+                                currentIndex: root.layoutIndex(control.selectedWallpaper.layoutMode)
+                                onActivated: control.setWallpaperLayout(
+                                                 String(control.selectedWallpaper.id),
+                                                 Number(currentValue))
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: control.selectedWallpaper.type === "video" &&
+                                     control.videoSettings.length > 0
+                            spacing: Kirigami.Units.smallSpacing
+
+                            Kirigami.Separator { Layout.fillWidth: true }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: "Video renderer options"
+                                font.bold: true
+                            }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: "These renderer settings apply to all video wallpapers."
+                                opacity: 0.7
+                                wrapMode: Text.Wrap
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            }
+
+                            Repeater {
+                                model: control.videoSettings
+                                delegate: Loader {
+                                    Layout.fillWidth: true
+                                    visible: modelData.key !== "custom_extent" ||
+                                             String(root.videoSettingValue("resolution")) === "-1"
+                                    sourceComponent: {
+                                        if (modelData.choices && modelData.choices.length > 0)
+                                            return rendererChoiceEditor;
+                                        if (modelData.type === "bool")
+                                            return rendererBoolEditor;
+                                        if (modelData.type === "u32" ||
+                                            modelData.type === "i32" ||
+                                            modelData.type === "f32")
+                                            return rendererSliderEditor;
+                                        return rendererTextEditor;
+                                    }
+
+                                    Component {
+                                        id: rendererBoolEditor
+                                        QQC2.CheckBox {
+                                            text: modelData.label
+                                            checked: Boolean(modelData.value)
+                                            onToggled: control.setVideoSetting(modelData.key, checked)
+                                        }
+                                    }
+
+                                    Component {
+                                        id: rendererSliderEditor
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 0
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                QQC2.Label {
+                                                    Layout.fillWidth: true
+                                                    text: modelData.label
+                                                }
+                                                QQC2.Label {
+                                                    text: Number(modelData.value).toLocaleString()
+                                                }
+                                            }
+                                            QQC2.Slider {
+                                                Layout.fillWidth: true
+                                                from: modelData.min !== "" ? Number(modelData.min) : 0
+                                                to: modelData.max !== "" ? Number(modelData.max) : 100
+                                                stepSize: modelData.step !== "" ? Math.max(0.001, Number(modelData.step)) : 1
+                                                value: Number(modelData.value)
+                                                onPressedChanged: {
+                                                    if (!pressed)
+                                                        control.setVideoSetting(modelData.key, value);
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Component {
+                                        id: rendererChoiceEditor
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            QQC2.Label { text: modelData.label }
+                                            QQC2.ComboBox {
+                                                Layout.fillWidth: true
+                                                textRole: "label"
+                                                valueRole: "value"
+                                                model: modelData.choices.map(function(value) {
+                                                    return {
+                                                        label: root.videoChoiceLabel(modelData.key, value),
+                                                        value: String(value)
+                                                    };
+                                                })
+                                                Component.onCompleted: {
+                                                    const index = indexOfValue(String(modelData.value));
+                                                    if (index >= 0) currentIndex = index;
+                                                }
+                                                onActivated: control.setVideoSetting(modelData.key, String(currentValue))
+                                            }
+                                        }
+                                    }
+
+                                    Component {
+                                        id: rendererTextEditor
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            QQC2.Label { text: modelData.label }
+                                            QQC2.TextField {
+                                                Layout.fillWidth: true
+                                                text: String(modelData.value)
+                                                onEditingFinished: control.setVideoSetting(modelData.key, text)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         Kirigami.Separator {
                             Layout.fillWidth: true
                             visible: control.selectedWallpaper.id !== undefined
@@ -345,6 +537,8 @@ ColumnLayout {
                                         return boolEditor;
                                     if (modelData.type === "slider" || modelData.type === "number")
                                         return sliderEditor;
+                                    if (modelData.type === "color")
+                                        return colorEditor;
                                     return textEditor;
                                 }
 
@@ -414,6 +608,37 @@ ColumnLayout {
                                                              control.selectedWallpaper.id,
                                                              modelData.key,
                                                              hasOptions ? String(currentValue) : currentText)
+                                        }
+                                    }
+                                }
+
+                                Component {
+                                    id: colorEditor
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        QQC2.Label {
+                                            Layout.fillWidth: true
+                                            text: root.propertyLabel(modelData.text)
+                                        }
+                                        Rectangle {
+                                            Layout.preferredWidth: 30
+                                            Layout.preferredHeight: 24
+                                            radius: Kirigami.Units.smallSpacing
+                                            color: root.colorFromProperty(modelData.value)
+                                            border.color: Kirigami.Theme.disabledTextColor
+                                        }
+                                        QQC2.Button {
+                                            text: "Choose color"
+                                            onClicked: wallpaperColorDialog.open()
+                                        }
+                                        ColorDialog {
+                                            id: wallpaperColorDialog
+                                            title: "Choose wallpaper color"
+                                            selectedColor: root.colorFromProperty(modelData.value)
+                                            onAccepted: control.setWallpaperPropertyString(
+                                                            control.selectedWallpaper.id,
+                                                            modelData.key,
+                                                            root.colorToWire(selectedColor))
                                         }
                                     }
                                 }
