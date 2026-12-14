@@ -271,6 +271,10 @@ jobs:
           grep -F 'onLoaded:' waywallen-display/extensions/kde/package/contents/ui/config.qml
           grep -F 'implicitWidth: 960' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'GridView {' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          ! grep -F 'clearButtonEnabled' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'onTextEdited: root.libraryFilter = text' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'text: "Clear"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'onClicked: root.libraryFilter = ""' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           ! grep -F 'indisponível' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'Layout.preferredWidth: 340' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'appendString(body, 1, m_sourceId);' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp

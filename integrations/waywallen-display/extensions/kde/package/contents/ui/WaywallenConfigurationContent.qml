@@ -152,9 +152,14 @@ ColumnLayout {
                 QQC2.TextField {
                     Layout.fillWidth: true
                     placeholderText: "Filter wallpapers…"
-                    clearButtonEnabled: true
                     text: root.libraryFilter
-                    onTextChanged: root.libraryFilter = text
+                    onTextEdited: root.libraryFilter = text
+                }
+                QQC2.Button {
+                    text: "Clear"
+                    visible: root.libraryFilter.length > 0
+                    enabled: root.libraryFilter.length > 0
+                    onClicked: root.libraryFilter = ""
                 }
                 QQC2.Label {
                     text: root.filteredWallpapers.length + " wallpapers"
