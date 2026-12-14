@@ -18,9 +18,9 @@ The current KDE Plasma stable release is **6.8.4** (1 December 2026). The suppor
 
 For an x86_64 system, choose the `waywallen-*-x86_64.AppImage`, `waywallen-kde-*-x86_64.zip`, and `open-wallpaper-engine-*-linux-x86_64.zip` assets respectively. ARM64 users should choose the corresponding `aarch64` assets.
 
-Latest versions checked on 13 December 2026:
+Latest published releases checked on 13 December 2026:
 
-- [Waywallen v0.6.3](https://github.com/waywallen/waywallen/releases/tag/v0.6.3)
+- [Waywallen v0.6.3](https://github.com/waywallen/waywallen/releases/tag/v0.6.3) (latest published AppImage; newer source commits may exist)
 - [waywallen-display v0.4.10](https://github.com/waywallen/waywallen-display/releases/tag/v0.4.10)
 - [open-wallpaper-engine v0.4.2](https://github.com/waywallen/open-wallpaper-engine/releases/tag/v0.4.2)
 
@@ -61,7 +61,7 @@ That means Vulkan device loss, invalid wallpaper data, a renderer segmentation f
 
 The replacement architecture keeps the KDE integration as a display client. The Waywallen daemon owns wallpaper management and rendering; `waywallen-display` receives DMA-BUF frames and synchronization fences through its display protocol. A failure in the external rendering side can stop the wallpaper, but does not require loading the Wallpaper Engine Vulkan renderer into `plasmashell`. The KDE QML integration itself remains part of Plasma, so this is process isolation for the renderer, not a claim that every possible bug in the desktop integration is harmless.
 
-More detail: [Renderer isolation and migration notes](docs/RENDERER-ISOLATION.md).
+More detail: [Renderer isolation and migration notes](docs/RENDERER-ISOLATION.md) and [feature parity](docs/FEATURE-PARITY.md). The optional [OWE compatibility patch](patches/open-wallpaper-engine/0001-preserve-legacy-scene-controls.patch) restores per-scene Crop/Fit/Stretch, 0.1×–16× speed, and per-wallpaper volume on one pinned source revision; it requires rebuilding OWE from source.
 
 ## Alternative: the classic plugin
 
@@ -71,4 +71,4 @@ However, that implementation still links `wescene-renderer-qml` into the plugin 
 
 ## Source code in this repository
 
-This repository is retained for historical reference and migration work. The source here should not be presented as a Plasma 6.8-ready, crash-isolated build. For current use, follow the Waywallen links above.
+This repository is retained as a migration/compatibility layer. Its original in-process plugin is still legacy and is not made crash-isolated by this documentation. For current use, follow the Waywallen links above and the feature-parity guide.
