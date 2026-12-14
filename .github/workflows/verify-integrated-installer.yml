@@ -127,17 +127,22 @@ jobs:
           root = pathlib.Path("waywallen")
           config = tomllib.loads((root / "lito-config.toml").read_text(encoding="utf-8"))
           packages = config["patch"]["litocpp"]
-          required = {
+          rstd_required = {
               "rstd-alloc", "rstd-argparse", "rstd-basic", "rstd-bench",
               "rstd-core", "rstd-cppstd", "rstd-dlopn", "rstd-json",
               "rstd-log", "rstd-macro", "rstd-nostd", "rstd-parse",
               "rstd-runtime", "rstd-serde", "rstd-std", "rstd-test",
               "rstd-toml",
           }
-          if set(packages) != required:
-              raise SystemExit("The local RSTD patch must cover the complete locked workspace.")
-          if any(item["path"] != "build/compat/rstd" for item in packages.values()):
-              raise SystemExit("RSTD packages must resolve from one shared local workspace.")
+          vui_required = {"vui", "vui-compose-plugin", "vui-host", "vui-render", "vui-tools"}
+          if set(packages) != rstd_required | vui_required:
+              raise SystemExit("The local RSTD and VUI patches must cover their complete workspaces.")
+          for name in rstd_required:
+              if packages[name]["path"] != "build/compat/rstd":
+                  raise SystemExit("RSTD packages must resolve from one shared local workspace.")
+          for name in vui_required:
+              if packages[name]["path"] != "build/compat/vui":
+                  raise SystemExit("VUI packages must resolve from one shared local workspace.")
 
           root_manifest = tomllib.loads((root / "build/compat/rstd/lito.toml").read_text(encoding="utf-8"))
           if root_manifest["workspace"]["package"]["version"] != "0.1.19":
@@ -156,7 +161,13 @@ jobs:
               raise SystemExit("RSTD 0.1.19 must provide OpenOptions::nofollow.")
           if "auto entries() const -> FsResult<DirEntries>" not in fs_api:
               raise SystemExit("RSTD 0.1.19 must provide Dir::entries.")
-          print("Verified RSTD 0.1.19 filesystem APIs, POSIX-thread metadata and unified local package source.")
+          vui_root = tomllib.loads((root / "build/compat/vui/lito.toml").read_text(encoding="utf-8"))
+          if vui_root["workspace"]["package"]["version"] != "0.1.1":
+              raise SystemExit("The local VUI source must be version 0.1.1.")
+          vui_state = (root / "build/compat/vui/core/src/animation/state.cpp").read_text(encoding="utf-8")
+          if "rstd::f64(value).abs().to_primitive()" not in vui_state:
+              raise SystemExit("VUI 0.1.1 must use the unambiguous RSTD abs() API.")
+          print("Verified RSTD 0.1.19 filesystem APIs, POSIX-thread metadata and VUI 0.1.1 Clang compatibility.")
           PY
 
       - name: Apply the OWE legacy Scene controls

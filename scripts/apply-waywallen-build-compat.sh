@@ -42,6 +42,31 @@ readonly RSTD_PACKAGES=(
     rstd-dlopn rstd-json rstd-log rstd-macro rstd-nostd rstd-parse
     rstd-runtime rstd-serde rstd-std rstd-test rstd-toml
 )
+
+# VUI 0.1.1 replaces ambiguous Clang/GCC 15 __builtin_fabs calls with
+# the RSTD floating-point API, and keeps the VUI packages on one workspace.
+readonly VUI_COMMIT="df8ba9154c0a630d8cebd5c944da1342147d1862"
+readonly VUI_PACKAGES=(vui vui-compose-plugin vui-host vui-render vui-tools)
+vui_dir="$waywallen_dir/build/compat/vui"
+mkdir -p "$(dirname "$vui_dir")"
+if [[ ! -d "$vui_dir/.git" ]]; then
+    [[ ! -e "$vui_dir" ]] || fail "diretório VUI existe, mas não é um repositório Git"
+    git clone --filter=blob:none --no-checkout \
+        https://github.com/vecren/vui.git "$vui_dir"
+fi
+git -C "$vui_dir" fetch --depth=1 origin "$VUI_COMMIT"
+git -C "$vui_dir" checkout --force --detach "$VUI_COMMIT"
+[[ "$(git -C "$vui_dir" rev-parse HEAD)" == "$VUI_COMMIT" ]] \
+    || fail "a revisão VUI não corresponde à versão bloqueada 0.1.1"
+
+vui_root="$vui_dir/lito.toml"
+vui_state="$vui_dir/core/src/animation/state.cpp"
+[[ -f "$vui_root" && -f "$vui_state" ]] \
+    || fail "workspace VUI 0.1.1 incompleto"
+grep -Fq 'version = "0.1.1"' "$vui_root" \
+    || fail "a revisão VUI não declara a versão 0.1.1"
+grep -Fq 'rstd::f64(value).abs().to_primitive()' "$vui_state" \
+    || fail "VUI 0.1.1 não contém a correção para a chamada ambígua __builtin_fabs"
 rstd_dir="$waywallen_dir/build/compat/rstd"
 mkdir -p "$(dirname "$rstd_dir")"
 
@@ -97,15 +122,18 @@ PY
 config_file="$waywallen_dir/lito-config.toml"
 expected_config="$waywallen_dir/build/compat/lito-config.toml"
 {
-    printf '%s\n' '[patch.litocpp]'
+    printf '%s\\n' '[patch.litocpp]'
     for package in "${RSTD_PACKAGES[@]}"; do
-        printf '%s = { path = "build/compat/rstd" }\n' "$package"
+        printf '%s = { path = "build/compat/rstd" }\\n' "$package"
+    done
+    for package in "${VUI_PACKAGES[@]}"; do
+        printf '%s = { path = "build/compat/vui" }\\n' "$package"
     done
 } > "$expected_config"
 
 if [[ -e "$config_file" ]]; then
-    cmp -s "$expected_config" "$config_file" \
-        || fail "lito-config.toml já existe e não corresponde ao patch RSTD esperado"
+    cmp -s "$expected_config" "$config_file" \\
+        || fail "lito-config.toml já existe e não corresponde aos patches locais RSTD/VUI esperados"
 else
     cp "$expected_config" "$config_file"
 fi
@@ -114,6 +142,8 @@ grep -Fq 'threads = true' "$rstd_manifest" \
     || fail "rstd-std não declara o requisito POSIX de threads"
 grep -Fq 'rstd-std = { path = "build/compat/rstd" }' "$config_file" \
     || fail "patch local de rstd-std não foi configurado"
+grep -Fq 'vui = { path = "build/compat/vui" }' "$config_file" \
+    || fail "patch local de VUI não foi configurado"
 
 build_script="$waywallen_dir/scripts/build_appimage.sh"
 [[ -f "$build_script" ]] || fail "scripts/build_appimage.sh não encontrado"
