@@ -207,9 +207,9 @@ jobs:
             exit 1
           }
           test -s "${archives[0]}"
-          tar -tzf "${archives[0]}" | grep -Fx 'waywallen.AppDir/AppRun'
+          tar -tzf "${archives[0]}" | grep -Fx 'waywallen-runtime/waywallen-launcher'
           for binary in waywallen waywallen-layer-shell waywallen-x11; do
-            tar -tzf "${archives[0]}" | grep -Fx "waywallen.AppDir/usr/bin/$binary"
+            tar -tzf "${archives[0]}" | grep -Fx "waywallen-runtime/bin/$binary"
           done
           file "${archives[0]}"
       - name: Upload native Waywallen runtime

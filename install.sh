@@ -132,7 +132,7 @@ stop_existing_waywallen() {
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 RUNTIME_ROOT="$DATA_HOME/wallpaper-engine-kde-plugin"
-APP_DIR="$RUNTIME_ROOT/waywallen.AppDir"
+RUNTIME_DIR="$RUNTIME_ROOT/waywallen-runtime"
 PLUGIN_ROOT="$DATA_HOME/waywallen/plugins"
 SERVICE_DIR="$CONFIG_HOME/systemd/user"
 SERVICE_FILE="$SERVICE_DIR/wallpaper-engine-kde.service"
@@ -251,10 +251,10 @@ import tarfile
 
 archive_path = pathlib.Path(sys.argv[1])
 required = {
-    "waywallen.AppDir/AppRun",
-    "waywallen.AppDir/usr/bin/waywallen",
-    "waywallen.AppDir/usr/bin/waywallen-layer-shell",
-    "waywallen.AppDir/usr/bin/waywallen-x11",
+    "waywallen-runtime/waywallen-launcher",
+    "waywallen-runtime/bin/waywallen",
+    "waywallen-runtime/bin/waywallen-layer-shell",
+    "waywallen-runtime/bin/waywallen-x11",
 }
 with tarfile.open(archive_path, "r:gz") as archive:
     names = set()
@@ -262,7 +262,7 @@ with tarfile.open(archive_path, "r:gz") as archive:
         path = pathlib.PurePosixPath(member.name)
         if path.is_absolute() or ".." in path.parts:
             raise SystemExit(f"Caminho inseguro no runtime: {member.name!r}")
-        if not path.parts or path.parts[0] != "waywallen.AppDir":
+        if not path.parts or path.parts[0] != "waywallen-runtime":
             raise SystemExit(f"Entrada fora do diretório do runtime: {member.name!r}")
         if member.issym() or member.islnk():
             raise SystemExit(f"Links não são permitidos no runtime: {member.name!r}")
@@ -278,40 +278,32 @@ with tarfile.open(archive_path, "r:gz") as archive:
 PY
 
 tar -xzf "${PACKAGES[waywallen]}" -C "$TEMP_DIR"
-EXTRACTED_APP_DIR="$TEMP_DIR/waywallen.AppDir"
-[[ -x "$EXTRACTED_APP_DIR/AppRun" ]] || fail "O pacote nativo não contém AppRun executável."
-[[ -x "$EXTRACTED_APP_DIR/usr/bin/waywallen" ]] || fail "O pacote nativo não contém o daemon Waywallen."
-[[ -x "$EXTRACTED_APP_DIR/usr/bin/waywallen-layer-shell" ]] || fail "O pacote nativo não contém waywallen-layer-shell."
-[[ -x "$EXTRACTED_APP_DIR/usr/bin/waywallen-x11" ]] || fail "O pacote nativo não contém waywallen-x11."
-
-# Esta distribuição usa somente o daemon. Não há binário gráfico,
-# atalho de aplicativo, autostart de desktop ou ícone de tray.
-rm -f "$EXTRACTED_APP_DIR/usr/bin/waywallen-ui"
-rm -f "$EXTRACTED_APP_DIR/usr/share/applications/org.waywallen.waywallen.desktop"
-find "$EXTRACTED_APP_DIR/usr/share/applications" -maxdepth 1 \
-    -type f -iname '*waywallen*.desktop' -delete 2>/dev/null || true
-find "$EXTRACTED_APP_DIR/usr/share/icons" -type f \
-    -iname '*waywallen*' -delete 2>/dev/null || true
+EXTRACTED_RUNTIME_DIR="$TEMP_DIR/waywallen-runtime"
+[[ -x "$EXTRACTED_RUNTIME_DIR/waywallen-launcher" ]] || fail "O pacote nativo não contém AppRun executável."
+[[ -x "$EXTRACTED_RUNTIME_DIR/bin/waywallen" ]] || fail "O pacote nativo não contém o daemon Waywallen."
+[[ -x "$EXTRACTED_RUNTIME_DIR/bin/waywallen-layer-shell" ]] || fail "O pacote nativo não contém waywallen-layer-shell."
+[[ -x "$EXTRACTED_RUNTIME_DIR/bin/waywallen-x11" ]] || fail "O pacote nativo não contém waywallen-x11."
 
 mkdir -p "$RUNTIME_ROOT"
-NEW_APP_DIR="$RUNTIME_ROOT/.waywallen.AppDir.new-$$"
-BACKUP_APP_DIR="$RUNTIME_ROOT/.waywallen.AppDir.backup-$$"
-rm -rf "$NEW_APP_DIR" "$BACKUP_APP_DIR"
-mv "$EXTRACTED_APP_DIR" "$NEW_APP_DIR"
+mkdir -p "$RUNTIME_ROOT"
+NEW_RUNTIME_DIR="$RUNTIME_ROOT/.waywallen.AppDir.new-$$"
+BACKUP_RUNTIME_DIR="$RUNTIME_ROOT/.waywallen.AppDir.backup-$$"
+rm -rf "$NEW_RUNTIME_DIR" "$BACKUP_RUNTIME_DIR"
+mv "$EXTRACTED_RUNTIME_DIR" "$NEW_RUNTIME_DIR"
 
 systemctl --user stop wallpaper-engine-kde.service 2>/dev/null || true
 stop_existing_waywallen()
-if [[ -e "$APP_DIR" ]]; then
-    mv "$APP_DIR" "$BACKUP_APP_DIR"
+if [[ -e "$RUNTIME_DIR" ]]; then
+    mv "$RUNTIME_DIR" "$BACKUP_RUNTIME_DIR"
 fi
 
-if ! mv "$NEW_APP_DIR" "$APP_DIR"; then
-    if [[ -e "$BACKUP_APP_DIR" ]]; then
-        mv "$BACKUP_APP_DIR" "$APP_DIR"
+if ! mv "$NEW_RUNTIME_DIR" "$RUNTIME_DIR"; then
+    if [[ -e "$BACKUP_RUNTIME_DIR" ]]; then
+        mv "$BACKUP_RUNTIME_DIR" "$RUNTIME_DIR"
     fi
     fail "Não foi possível ativar o runtime Waywallen."
 fi
-rm -rf "$BACKUP_APP_DIR"
+rm -rf "$BACKUP_RUNTIME_DIR"
 
 info "Instalando o Open Wallpaper Engine automaticamente"
 mkdir -p "$PLUGIN_ROOT"
@@ -427,7 +419,7 @@ Wants=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart="$APP_DIR/AppRun" --no-ui --no-tray --ws-port=$CONTROL_PORT
+ExecStart="$RUNTIME_DIR/waywallen-launcher" --no-ui --no-tray --ws-port=$CONTROL_PORT
 Restart=on-failure
 RestartSec=2
 

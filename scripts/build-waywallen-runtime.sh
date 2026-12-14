@@ -27,31 +27,28 @@ printf '\n==> Compilando os backends nativos de display\n'
 cargo build --manifest-path "$display_dir/Cargo.toml" --locked --release --features x11 \
     --bin waywallen-layer-shell --bin waywallen-x11
 
-tmp_dir="$(mktemp -d "\${TMPDIR:-/tmp}/waywallen-runtime.XXXXXXXX")"
+tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/waywallen-runtime.XXXXXXXX")"
 cleanup() { rm -rf "$tmp_dir"; }
 trap cleanup EXIT INT TERM
-app_dir="$tmp_dir/waywallen.AppDir"
-mkdir -p "$app_dir/usr/bin" "$app_dir/usr/share/licenses/waywallen" "$app_dir/usr/share/licenses/waywallen-display"
-install -m0755 "$waywallen_dir/target/release/waywallen" "$app_dir/usr/bin/waywallen"
-install -m0755 "$display_dir/target/release/waywallen-layer-shell" "$app_dir/usr/bin/waywallen-layer-shell"
-install -m0755 "$display_dir/target/release/waywallen-x11" "$app_dir/usr/bin/waywallen-x11"
-install -m0644 "$waywallen_dir/LICENSE" "$app_dir/usr/share/licenses/waywallen/LICENSE"
-install -m0644 "$display_dir/LICENSE" "$app_dir/usr/share/licenses/waywallen-display/LICENSE"
-cat > "$app_dir/AppRun" <<'APPEOF'
+runtime_dir="$tmp_dir/waywallen-runtime"
+mkdir -p "$runtime_dir/bin" "$runtime_dir/share/licenses/waywallen" "$runtime_dir/share/licenses/waywallen-display"
+install -m0755 "$waywallen_dir/target/release/waywallen" "$runtime_dir/bin/waywallen"
+install -m0755 "$display_dir/target/release/waywallen-layer-shell" "$runtime_dir/bin/waywallen-layer-shell"
+install -m0755 "$display_dir/target/release/waywallen-x11" "$runtime_dir/bin/waywallen-x11"
+install -m0644 "$waywallen_dir/LICENSE" "$runtime_dir/share/licenses/waywallen/LICENSE"
+install -m0644 "$display_dir/LICENSE" "$runtime_dir/share/licenses/waywallen-display/LICENSE"
+cat > "$runtime_dir/waywallen-launcher" <<'APPEOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-SELF="$(readlink -f "\${BASH_SOURCE[0]}")"
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 HERE="$(cd -- "$(dirname -- "$SELF")" && pwd -P)"
 export WAYWALLEN_LAUNCHER="$SELF"
-export PATH="$HERE/usr/bin\${PATH:+:$PATH}"
-if [[ -d "$HERE/usr/lib" ]]; then
-    export LD_LIBRARY_PATH="$HERE/usr/lib\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-fi
-exec "$HERE/usr/bin/waywallen" "$@"
+export PATH="$HERE/bin${PATH:+:$PATH}"
+exec "$HERE/bin/waywallen" "$@"
 APPEOF
-chmod 0755 "$app_dir/AppRun"
+chmod 0755 "$runtime_dir/waywallen-launcher"
 for binary in waywallen waywallen-layer-shell waywallen-x11; do
-    binary_path="$app_dir/usr/bin/$binary"
+    binary_path="$runtime_dir/bin/$binary"
     [[ -x "$binary_path" ]] || fail "binário ausente ou não executável: $binary"
     ldd "$binary_path" > "$tmp_dir/$binary.ldd" || fail "não foi possível inspecionar dependências de $binary"
     missing="$(grep 'not found' "$tmp_dir/$binary.ldd" || true)"
@@ -60,9 +57,9 @@ done
 mkdir -p "$output_dir"
 archive="$output_dir/waywallen-runtime-$version-$expected_arch.tar.gz"
 rm -f "$archive"
-tar -C "$tmp_dir" -czf "$archive" waywallen.AppDir
-tar -tzf "$archive" | grep -Fxq 'waywallen.AppDir/AppRun' || fail "AppRun ausente no pacote"
+tar -C "$tmp_dir" -czf "$archive" waywallen-runtime
+tar -tzf "$archive" | grep -Fxq 'waywallen-runtime/waywallen-launcher' || fail "Launcher ausente no pacote"
 for binary in waywallen waywallen-layer-shell waywallen-x11; do
-    tar -tzf "$archive" | grep -Fxq "waywallen.AppDir/usr/bin/$binary" || fail "$binary ausente no pacote"
+    tar -tzf "$archive" | grep -Fxq "waywallen-runtime/bin/$binary" || fail "$binary ausente no pacote"
 done
 printf '\nRuntime nativo criado: %s\n' "$archive"

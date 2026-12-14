@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/env bash
 set -Eeuo pipefail
 
 repo_root="$(cd -- "$(dirname -- "$0")/.." && pwd -P)"
@@ -35,7 +35,7 @@ bus.close()
 PY
 
 cat > "$tmp/bin/curl" <<'SH'
-#!/usr/bin/env bash
+#!/bin/env bash
 set -Eeuo pipefail
 
 url=""
@@ -92,12 +92,12 @@ cp "$source" "$output"
 SH
 
 cat > "$tmp/bin/plasmashell" <<'SH'
-#!/usr/bin/env bash
+#!/bin/env bash
 printf 'plasmashell 6.6.5\n'
 SH
 
 cat > "$tmp/bin/kpackagetool6" <<'SH'
-#!/usr/bin/env bash
+#!/bin/env bash
 set -Eeuo pipefail
 
 if [[ " $* " == *" --list "* ]]; then
@@ -113,7 +113,7 @@ printf 'kpackagetool6 %s\n' "$*" >> "$TEST_COMMAND_LOG"
 SH
 
 cat > "$tmp/bin/systemctl" <<'SH'
-#!/usr/bin/env bash
+#!/bin/env bash
 set -Eeuo pipefail
 
 printf 'systemctl %s\n' "$*" >> "$TEST_COMMAND_LOG"
@@ -123,7 +123,7 @@ fi
 SH
 
 cat > "$tmp/bin/busctl" <<'SH'
-#!/usr/bin/env bash
+#!/bin/env bash
 if [[ "$1" == "--user" && "$2" == "status" ]]; then
     exit 1
 fi
@@ -149,10 +149,10 @@ import tarfile
 
 runtime = root / "waywallen-runtime-test-x86_64.tar.gz"
 runtime_files = {
-    "waywallen.AppDir/AppRun": b"#!/usr/bin/env bash\nexec \"$(dirname \"$0\")/usr/bin/waywallen\" \"$@\"\n",
-    "waywallen.AppDir/usr/bin/waywallen": b"#!/usr/bin/env bash\nexit 0\n",
-    "waywallen.AppDir/usr/bin/waywallen-layer-shell": b"#!/usr/bin/env bash\nexit 0\n",
-    "waywallen.AppDir/usr/bin/waywallen-x11": b"#!/usr/bin/env bash\nexit 0\n",
+    "waywallen-runtime/waywallen-launcher": b"#!/bin/env bash\nexec \"$(dirname \"$0\")/bin/waywallen\" \"$@\"\n",
+    "waywallen-runtime/bin/waywallen": b"#!/bin/env bash\nexit 0\n",
+    "waywallen-runtime/bin/waywallen-layer-shell": b"#!/bin/env bash\nexit 0\n",
+    "waywallen-runtime/bin/waywallen-x11": b"#!/bin/env bash\nexit 0\n",
 }
 with tarfile.open(runtime, "w:gz") as archive:
     for name, content in runtime_files.items():
@@ -178,7 +178,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 components = {
-    "waywallen": appimage,
+    "waywallen": runtime,
     "open_wallpaper_engine": owe,
     "waywallen_display": kde,
 }
@@ -209,14 +209,15 @@ PY
 printf 'Running a clean install with three independent, hash-verified artifacts...\n'
 "$installer"
 
-app_dir="$XDG_DATA_HOME/wallpaper-engine-kde-plugin/waywallen.AppDir"
+runtime_dir="$XDG_DATA_HOME/wallpaper-engine-kde-plugin/waywallen-runtime"
 plugin_dir="$XDG_DATA_HOME/waywallen/plugins/org.waywallen.open-wallpaper-engine"
 service_file="$XDG_CONFIG_HOME/systemd/user/wallpaper-engine-kde.service"
 
-[[ -x "$app_dir/AppRun" ]]
-[[ -x "$app_dir/usr/bin/waywallen" ]]
-[[ ! -e "$app_dir/usr/bin/waywallen-ui" ]]
-[[ ! -e "$app_dir/usr/share/applications/org.waywallen.waywallen.desktop" ]]
+[[ -x "$runtime_dir/waywallen-launcher" ]]
+[[ -x "$runtime_dir/bin/waywallen" ]]
+[[ -x "$runtime_dir/bin/waywallen-layer-shell" ]]
+[[ -x "$runtime_dir/bin/waywallen-x11" ]]
+[[ ! -e "$runtime_dir/bin/waywallen-ui" ]]
 [[ -f "$plugin_dir/plugin.toml" && -f "$plugin_dir/files.txt" ]]
 [[ -f "$service_file" ]]
 grep -Fq -- '--no-ui --no-tray --ws-port=49273' "$service_file"
