@@ -6,6 +6,9 @@ ColumnLayout {
     id: root
     spacing: 0
 
+    // The native WW.WaywallenControl and Workshop UI live in
+    // WaywallenConfigurationContent.qml, loaded asynchronously below.
+
     property var configDialog
     property var wallpaperConfiguration: typeof wallpaper !== "undefined" ? wallpaper.configuration : null
     property var parentLayout: typeof appearanceRoot !== "undefined" ? appearanceRoot.parentLayout : null
