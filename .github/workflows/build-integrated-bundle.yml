@@ -164,7 +164,7 @@ jobs:
             libpulse-dev libglib2.0-0 libgles-dev libgbm-dev \
             libfreetype-dev libfontconfig-dev libexpat1-dev \
             libpipewire-0.3-dev libarchive-tools libjpeg-dev \
-            libvulkan-dev libdrm-dev libwayland-dev
+            libvulkan-dev libdrm-dev libwayland-dev libx11-dev x11proto-dev
 
       - name: Install Miniconda
         run: |
@@ -263,6 +263,7 @@ jobs:
             libgles-dev libgtk-3-dev libnss3 libpipewire-0.3-dev \
             libpulse-dev libspa-0.2-dev libxkbcommon-dev libx11-dev \
             libxrandr-dev liblz4-dev libvulkan-dev libopenal-dev \
+            libjpeg-dev libx11-dev x11proto-dev \
             libwayland-dev libwayland-bin wayland-protocols
 
       - name: Install Miniconda

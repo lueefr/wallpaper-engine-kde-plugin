@@ -40,5 +40,36 @@ if ! git -C "$repo_dir" apply --check "$patch_file"; then
 fi
 
 git -C "$repo_dir" apply "$patch_file"
-printf 'Applied legacy scene controls to open-wallpaper-engine.\n'
+
+python3 - "$repo_dir/scripts/build_waywallen_plugin.sh" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+source = path.read_text(encoding="utf-8")
+anchors = (
+    r'    --config "tools.pkg-config.search-path=[\"$CONDA_PREFIX/lib/pkgconfig\"]"',
+    r'    --config "tools.pkg-config.search-path=[\"$BRIDGE_INSTALL_DIR/lib/pkgconfig\",\"$CONDA_PREFIX/lib/pkgconfig\"]"',
+)
+pkg_executable = '    --config "tools.pkg-config.executable=\\"/usr/bin/pkg-config\\"" ' + chr(92)
+
+if "tools.pkg-config.executable=" in source:
+    raise SystemExit("pkg-config executable is already configured; refusing to patch twice.")
+
+for item in anchors:
+    if source.count(item) != 1:
+        raise SystemExit(f"Unsupported Lito install command: {item}")
+    source = source.replace(item, pkg_executable + chr(10) + item, 1)
+
+path.write_text(source, encoding="utf-8")
+PY
+
+bash -n "$repo_dir/scripts/build_waywallen_plugin.sh"
+grep -Fq 'tools.pkg-config.executable=' "$repo_dir/scripts/build_waywallen_plugin.sh" \
+    || {
+        printf 'Could not configure the system pkg-config executable.\n' >&2
+        exit 1
+    }
+
+printf 'Applied legacy scene controls and selected the system pkg-config provider.\n'
 printf 'Review with: git -C %q diff --check && git -C %q diff\n' "$repo_dir" "$repo_dir"

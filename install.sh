@@ -395,7 +395,7 @@ Wants=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart="$APP_DIR/AppRun" --no-ui --no-tray --no-restore --ws-port=$CONTROL_PORT
+ExecStart="$APP_DIR/AppRun" --no-ui --no-tray --ws-port=$CONTROL_PORT
 Restart=on-failure
 RestartSec=2
 
@@ -425,6 +425,6 @@ fi
 
 printf '\n\033[1;32mInstalação integrada concluída.\033[0m\n'
 printf 'Três pacotes separados foram baixados, verificados e instalados automaticamente.\n'
-printf 'Waywallen está ativo somente como serviço: --no-ui --no-tray --no-restore.\n'
+printf 'Waywallen está ativo somente como serviço: --no-ui --no-tray.\n'
 printf 'A interface fica em Configurações do sistema → Papel de parede → Wallpaper Engine for KDE.\n'
 printf 'Sua biblioteca Steam, wallpapers, banco de dados e configurações existentes foram preservados.\n'

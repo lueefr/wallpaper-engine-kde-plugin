@@ -61,7 +61,7 @@ jobs:
               'MANIFEST_NAME="integrated-waywallen-manifest-$ARCH.json"',
               'for component in waywallen waywallen_display open_wallpaper_engine',
               'sha256sum --check --status',
-              '--no-ui --no-tray --no-restore --ws-port=$CONTROL_PORT',
+              '--no-ui --no-tray --ws-port=$CONTROL_PORT',
               'systemctl --user enable --now wallpaper-engine-kde.service',
               'busctl --user call "$daemon" "$object" "$interface" Quit',
               'kpackagetool6 --type Plasma/Wallpaper',
@@ -113,6 +113,7 @@ jobs:
           git -C open-wallpaper-engine diff --check
           grep -F 'waywallen.scene_fill_mode' open-wallpaper-engine/cli/scene/src/waywallen.cpp
           grep -F 'waywallen.wallpaper_volume' open-wallpaper-engine/cli/scene/src/waywallen.cpp
+          grep -F 'tools.pkg-config.executable=' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
 
   display-integration:
     name: Verify Plasma QML integration applies
