@@ -335,6 +335,13 @@ jobs:
 
       - name: Install KDE and Qt build prerequisites
         run: |
+          # Microsoft’s optional runner feed is not used by this build and can fail independently.
+          for source_file in /etc/apt/sources.list.d/*; do
+            if [[ -f "$source_file" ]] && grep -q "packages.microsoft.com" "$source_file"; then
+              sudo rm -f "$source_file"
+            fi
+          done
+
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake gettext ninja-build g++ pkg-config \
