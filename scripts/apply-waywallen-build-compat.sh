@@ -122,17 +122,17 @@ PY
 config_file="$waywallen_dir/lito-config.toml"
 expected_config="$waywallen_dir/build/compat/lito-config.toml"
 {
-    printf '%s\\n' '[patch.litocpp]'
+    printf '%s\n' '[patch.litocpp]'
     for package in "${RSTD_PACKAGES[@]}"; do
-        printf '%s = { path = "build/compat/rstd" }\\n' "$package"
+        printf '%s = { path = "build/compat/rstd" }\n' "$package"
     done
     for package in "${VUI_PACKAGES[@]}"; do
-        printf '%s = { path = "build/compat/vui" }\\n' "$package"
+        printf '%s = { path = "build/compat/vui" }\n' "$package"
     done
 } > "$expected_config"
 
 if [[ -e "$config_file" ]]; then
-    cmp -s "$expected_config" "$config_file" \\
+    cmp -s "$expected_config" "$config_file" \
         || fail "lito-config.toml já existe e não corresponde aos patches locais RSTD/VUI esperados"
 else
     cp "$expected_config" "$config_file"
