@@ -20,7 +20,7 @@ index 0000000..0000000 100644
  
  [[noreturn]] void die(ref<str> msg) {
      rstd_error("waywallen-wescene-renderer: {}", msg);
-@@ -475,7 +479,7 @@ bool parse_playback_rate(ref<str> text, float& out) {
+@@ -475,6 +479,6 @@ bool parse_playback_rate(ref<str> text, float& out) {
  bool parse_playback_rate(ref<str> text, float& out) {
      auto pct = rstd::from_str<f64>(text.trim_ascii());
 -    if (pct.is_err() || ! pct->is_finite() || *pct < f64(10.0) || *pct > f64(400.0)) return false;
@@ -28,7 +28,7 @@ index 0000000..0000000 100644
      out = static_cast<float>(pct->to_primitive() / 100.0);
      return true;
  }
-@@ -495,7 +499,7 @@ bool parse_user_property_playback_rate(const owe::Json& raw, float& out) {
+@@ -495,8 +499,8 @@ bool parse_user_property_playback_rate(const owe::Json& raw, float& out) {
      if (value.is_number()) {
          auto number = value.as_f64();
          if (number.is_none() || ! number->is_finite()) return false;
@@ -38,7 +38,7 @@ index 0000000..0000000 100644
          out = static_cast<float>(pct / 100.0);
          return true;
      }
-@@ -507,6 +511,61 @@ bool parse_user_property_playback_rate(const owe::Json& raw, float& out) {
+@@ -507,7 +511,66 @@ bool parse_user_property_playback_rate(const owe::Json& raw, float& out) {
      }
      return false;
  }
@@ -132,7 +132,7 @@ index 0000000..0000000 100644
          if (k == as_str(kMouseParallaxKey).unwrap()) {
              bool enabled = true;
              if (parse_user_property_bool(v, enabled)) {
-@@ -659,7 +738,8 @@ auto scene_config(Options& opts, const Option<owe::SceneLoadBenchHandle>& load_bench)
+@@ -659,8 +738,9 @@ auto scene_config(Options& opts, const Option<owe::SceneLoadBenchHandle>& load_bench)
      wp_config.user_properties = rstd::move(opts.initial_user_properties);
      wp_config.fps             = opts.initial_fps;
      wp_config.speed           = opts.initial_playback_rate;
@@ -151,11 +151,11 @@ index 0000000..0000000 100644
  
      Mutex<BridgeSubscriptions> subscriptions { BridgeSubscriptions {} };
  
-@@ -820,7 +901,8 @@ float effective_volume(const HostState& s) {
+@@ -820,2 +901,2 @@ float effective_volume(const HostState& s) {
 -    return s.base_volume.clamp(f32(), f32(1.0f)).to_primitive();
 +    return (s.base_volume * s.wallpaper_volume_scale).clamp(f32(), f32(1.0f)).to_primitive();
  }
-@@ -918,6 +1000,30 @@ void set_playback_rate(HostState& s, const char* value) {
+@@ -918,6 +1000,29 @@ void set_playback_rate(HostState& s, const char* value) {
      if (s.wp) s.wp->setSpeed(rate);
  }
  
@@ -185,7 +185,7 @@ index 0000000..0000000 100644
  void set_mouse_parallax(HostState& s, const char* value) {
      bool enabled = true;
      if (! parse_bool_wire(value, enabled)) {
-@@ -966,6 +1072,10 @@ void apply_control(HostState& s, ww_bridge_control_t& msg) {
+@@ -966,6 +1072,12 @@ void apply_control(HostState& s, ww_bridge_control_t& msg) {
              } else if ((CStr::from_ptr(key).to_bytes() ==
                          CStr::from_ptr(kPlaybackSpeedKey).to_bytes())) {
                  set_playback_rate(s, val);
@@ -198,7 +198,7 @@ index 0000000..0000000 100644
              } else if (CStr::from_ptr(key).to_bytes() ==
                         CStr::from_ptr(kMouseParallaxKey).to_bytes()) {
                  set_mouse_parallax(s, val);
-@@ -1232,6 +1342,7 @@ int main(int argc, char** argv) {
+@@ -1232,4 +1342,5 @@ int main(int argc, char** argv) {
      host.wp          = &wp;
      host.base_volume = f32(opts.initial_volume);
 +    host.wallpaper_volume_scale = f32(opts.initial_wallpaper_volume);
@@ -208,7 +208,7 @@ diff --git a/plugins/waywallen/wallpaper_engine/wallpaper.lua b/plugins/waywalle
 index 0000000..0000000 100644
 --- a/plugins/waywallen/wallpaper_engine/wallpaper.lua
 +++ b/plugins/waywallen/wallpaper_engine/wallpaper.lua
-@@ -131,14 +131,32 @@ local PLAYBACK_SPEED_PROPERTY = {
+@@ -131,12 +131,33 @@ local PLAYBACK_SPEED_PROPERTY = {
      text = tr("Playback speed"),
      type = "slider",
      min = 10,
@@ -243,7 +243,7 @@ index 0000000..0000000 100644
  local function project_properties(manifest)
      if not manifest then return nil end
      local props = type(manifest.general) == "table" and manifest.general.properties
-@@ -241,6 +259,12 @@ local function add_predefined_properties(entry, props)
+@@ -241,7 +259,15 @@ local function add_predefined_properties(entry, props)
          props["waywallen.mouse_parallax"] = {
              text = tr("Mouse parallax"),
              type = "bool",
