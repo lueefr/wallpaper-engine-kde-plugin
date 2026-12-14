@@ -1,0 +1,50 @@
+name: Verify Waywallen compatibility patch
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/verify-owe-patch.yml"
+      - "patches/open-wallpaper-engine/**"
+      - "scripts/apply-owe-compat.sh"
+  push:
+    branches:
+      - main
+      - "maintenance/**"
+    paths:
+      - ".github/workflows/verify-owe-patch.yml"
+      - "patches/open-wallpaper-engine/**"
+      - "scripts/apply-owe-compat.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  apply-patch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@v4
+
+      - name: Check out the pinned OWE source
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/open-wallpaper-engine
+          ref: 07621bc70b497b362753063d4afe518139806cc4
+          path: .tmp/open-wallpaper-engine
+          fetch-depth: 1
+
+      - name: Verify patch applies cleanly
+        run: |
+          git -C .tmp/open-wallpaper-engine apply --check \
+            patches/open-wallpaper-engine/0001-preserve-legacy-scene-controls.patch
+          git -C .tmp/open-wallpaper-engine apply \
+            patches/open-wallpaper-engine/0001-preserve-legacy-scene-controls.patch
+          git -C .tmp/open-wallpaper-engine diff --check
+
+      - name: Verify patched scene controls
+        working-directory: .tmp/open-wallpaper-engine
+        run: |
+          grep -F 'kWallpaperVolumeKey' cli/scene/src/waywallen.cpp
+          grep -F 'kSceneFillModeKey' cli/scene/src/waywallen.cpp
+          grep -F 'max = 1600' plugins/waywallen/wallpaper_engine/wallpaper.lua
+          grep -F 'Scale and Crop' plugins/waywallen/wallpaper_engine/wallpaper.lua
