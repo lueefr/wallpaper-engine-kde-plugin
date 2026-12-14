@@ -81,7 +81,11 @@ cpp = cpp.replace(old_connect, new_connect, 1)
 old_signal = "&QWebSocket::errorOccurred"
 if old_signal not in cpp:
     raise SystemExit("O sinal de erro QWebSocket não foi encontrado.")
-cpp = cpp.replace(old_signal, "&QWebSocket::error", 1)
+cpp = cpp.replace(
+    old_signal,
+    "QOverload<QAbstractSocket::SocketError>::of(&QWebSocket::error)",
+    1,
+)
 
 old_numeric = """    if (value.metaType().id() == QMetaType::Bool)
         wireValue = value.toBool() ? QStringLiteral("true") : QStringLiteral("false");

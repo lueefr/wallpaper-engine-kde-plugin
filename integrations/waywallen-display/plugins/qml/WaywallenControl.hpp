@@ -9,7 +9,7 @@
 #include <QWebSocket>
 #include <qqml.h>
 
-class WaywallenControl final : public QObject {
+class WaywallenControl : public QObject {
     Q_OBJECT
     QML_ELEMENT
 
