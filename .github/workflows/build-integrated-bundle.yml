@@ -557,6 +557,10 @@ jobs:
           grep -Fq 'root.reportLoadError(root.contentComponent.errorString())' <<< "$config"
           grep -Fq 'WW.WaywallenControl' <<< "$content"
           grep -Fq 'QQC2.TabButton { text: "Workshop" }' <<< "$content"
+          grep -Fq 'QQC2.Popup {' <<< "$content"
+          grep -Fq 'QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside' <<< "$content"
+          ! grep -Eq '^[[:space:]]*Popup[[:space:]]*[{]' <<< "$content"
+          ! grep -Eq '^[[:space:]]*Popup\\.CloseOn' <<< "$content"
           grep -Fq 'module Waywallen.DisplayEmbed' <<< "$module"
 
       - name: Upload integrated KDE package
