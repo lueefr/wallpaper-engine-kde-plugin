@@ -67,7 +67,8 @@ old_install = r'''    --prefix "$INSTALL_DIR" \
 new_install = r'''    --prefix "$INSTALL_DIR" \
     --config "tools.cmake.search-path=[\"$CONDA_PREFIX\"]" \
     --config "tools.pkg-config.executable=\"/usr/bin/pkg-config\"" \
-    --config "tools.pkg-config.search-path=[\"$CONDA_PREFIX/lib/pkgconfig\"]"'''
+    --config "tools.pkg-config.search-path=[\"$CONDA_PREFIX/lib/pkgconfig\"]" \
+    --config "build.linker-options=[\"-L$CONDA_PREFIX/lib\"]"'''
 
 if new_install not in source:
     if old_install not in source:
@@ -109,6 +110,8 @@ grep -Fq 'tools.pkg-config.executable=' "$build_script" \
     || fail "o pkg-config nativo não foi configurado"
 grep -Fq 'tools.pkg-config.search-path=' "$build_script" \
     || fail "o caminho adicional dos metadados Conda não foi configurado"
+grep -Fq 'build.linker-options=' "$build_script" \
+    || fail "o caminho das bibliotecas ABI Conda não foi adicionado ao linker"
 grep -Fq 'tools.pkg-config.library-path=' "$build_script" \
     && fail "library-path não pode substituir os caminhos pkg-config nativos do sistema"
 
