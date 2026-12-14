@@ -388,7 +388,7 @@ try:
 
     if backup.exists():
         shutil.rmtree(backup)
-    print(f"Plugin OWE instalado: {plugin_id}")
+    print(f"OWE plugin installed: {plugin_id}")
 finally:
     if stage.exists():
         shutil.rmtree(stage, ignore_errors=True)

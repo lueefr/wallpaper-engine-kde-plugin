@@ -110,6 +110,34 @@ if [[ " $* " == *" --list "* ]]; then
 fi
 
 printf 'kpackagetool6 %s\n' "$*" >> "$TEST_COMMAND_LOG"
+if [[ " $* " == *" --install "* || " $* " == *" --upgrade "* ]]; then
+    archive="${@: -1}"
+    python3 - "$archive" "$XDG_DATA_HOME/plasma/wallpapers" <<'PY'
+import pathlib
+import stat
+import sys
+import zipfile
+
+archive_path = pathlib.Path(sys.argv[1])
+destination = pathlib.Path(sys.argv[2])
+destination.mkdir(parents=True, exist_ok=True)
+with zipfile.ZipFile(archive_path) as package:
+    for entry in package.infolist():
+        relative = pathlib.PurePosixPath(entry.filename.replace("\\\\", "/"))
+        parts = tuple(part for part in relative.parts if part not in ("", ".", "./"))
+        if not parts or relative.is_absolute() or any(part == ".." for part in parts):
+            raise SystemExit(f"Unsafe package fixture path: {entry.filename!r}")
+        output = destination.joinpath(*parts)
+        if entry.is_dir():
+            output.mkdir(parents=True, exist_ok=True)
+            continue
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(package.read(entry))
+        permissions = (entry.external_attr >> 16) & 0o777
+        if permissions:
+            output.chmod(permissions)
+PY
+fi
 SH
 
 cat > "$tmp/bin/systemctl" <<'SH'
@@ -172,7 +200,14 @@ with zipfile.ZipFile(owe, "w", compression=zipfile.ZIP_DEFLATED) as archive:
 
 kde = root / "wallpaper-engine-kde-test.zip"
 with zipfile.ZipFile(kde, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-    archive.writestr("package-test.txt", "integrated KDE package")
+    archive.writestr("com.github.catsout.wallpaperEngineKde/metadata.json", "{}")
+    qml_plugin = (
+        "com.github.catsout.wallpaperEngineKde/contents/ui/Plugin/"
+        "WaywallenDisplayEmbed/libwaywallen-display-qml.so"
+    )
+    info = zipfile.ZipInfo(qml_plugin)
+    info.external_attr = (stat.S_IFREG | 0o644) << 16
+    archive.writestr(info, b"mock QML plugin library")
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -220,6 +255,8 @@ service_file="$XDG_CONFIG_HOME/systemd/user/wallpaper-engine-kde.service"
 [[ ! -e "$runtime_dir/bin/waywallen-ui" ]]
 [[ -f "$plugin_dir/plugin.toml" && -f "$plugin_dir/files.txt" ]]
 [[ -f "$service_file" ]]
+qml_plugin="$XDG_DATA_HOME/plasma/wallpapers/com.github.catsout.wallpaperEngineKde/contents/ui/Plugin/WaywallenDisplayEmbed/libwaywallen-display-qml.so"
+[[ -x "$qml_plugin" ]]
 grep -Fq -- '--no-ui --no-tray --ws-port=49273' "$service_file"
 grep -Fq 'kpackagetool6 --type Plasma/Wallpaper --install' "$TEST_COMMAND_LOG"
 grep -Fq 'systemctl --user enable --now wallpaper-engine-kde.service' "$TEST_COMMAND_LOG"
