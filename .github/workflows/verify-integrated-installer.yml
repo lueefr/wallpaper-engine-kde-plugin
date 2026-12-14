@@ -239,6 +239,8 @@ jobs:
           grep -F 'WaywallenConfigurationContent.qml' waywallen-display/extensions/kde/package/contents/ui/config.qml
           ! grep -F 'Plugin/WaywallenDisplayEmbed' waywallen-display/extensions/kde/package/contents/ui/config.qml
           grep -F 'WW.WaywallenControl' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          test "$(grep -Ec '^[[:space:]]*QQC2\\.ScrollView[[:space:]]*\\{' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml)" -eq 3
+          ! grep -Eq '^[[:space:]]*ScrollView[[:space:]]*\\{' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'appendInteger(body, 4, 1);' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
           grep -F 'Workshop' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'property.insert(QStringLiteral("options")' waywallen-display/plugins/qml/WaywallenControl.cpp

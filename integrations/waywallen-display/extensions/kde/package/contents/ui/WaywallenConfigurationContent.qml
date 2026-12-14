@@ -95,7 +95,7 @@ ColumnLayout {
         Layout.fillHeight: true
         currentIndex: root.selectedTab
 
-        ScrollView {
+        QQC2.ScrollView {
             clip: true
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -126,7 +126,7 @@ ColumnLayout {
                     visible: control.libraries.length > 0
                     text: control.libraries.length === 1
                           ? "Library: " + control.libraries[0].path
-                          : control.libraries.length + " bibliotecas Steam encontradas"
+                          : control.libraries.length + " Steam libraries found"
                     elide: Text.ElideMiddle
                 }
 
@@ -199,7 +199,7 @@ ColumnLayout {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     QQC2.Button {
-                                        text: "Aplicar"
+                                        text: "Apply"
                                         enabled: control.connected
                                         onClicked: root.applyWallpaper(modelData.id)
                                     }
@@ -357,7 +357,7 @@ ColumnLayout {
             }
         }
 
-        ScrollView {
+        QQC2.ScrollView {
             clip: true
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -492,7 +492,7 @@ ColumnLayout {
             }
         }
 
-        ScrollView {
+        QQC2.ScrollView {
             clip: true
             Layout.fillWidth: true
             Layout.fillHeight: true
