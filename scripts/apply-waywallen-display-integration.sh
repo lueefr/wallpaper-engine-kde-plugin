@@ -6,7 +6,7 @@ fail() {
     exit 1
 }
 
-[[ $# -eq 1 ]] || fail "uso: $0 CAMINHO_DO_WAYWALLEN-DISPLAY"
+[[ $# -eq 1 ]] || fail "Usage: $0 PATH_TO_WAYWALLEN-DISPLAY"
 display_dir="$(cd "$1" && pwd -P)"
 source_root="$(cd "$(dirname "$0")/.." && pwd -P)/integrations/waywallen-display"
 
@@ -27,7 +27,7 @@ cmake = cmake_path.read_text(encoding="utf-8")
 old_find = "find_package(Qt6 6.2 REQUIRED COMPONENTS Quick Gui Qml DBus)"
 new_find = "find_package(Qt6 6.2 REQUIRED COMPONENTS Quick Gui Qml DBus WebSockets)"
 if old_find not in cmake:
-    raise SystemExit("A declaração Qt6 do upstream mudou; revise a integração antes de continuar.")
+    raise SystemExit("The upstream Qt6 declaration changed; review the integration before continuing.")
 cmake = cmake.replace(old_find, new_find, 1)
 
 old_sources = "        WaywallenDisplay.hpp\n        WindowPattern.hpp"
@@ -39,13 +39,13 @@ new_sources = (
     "        WindowPattern.hpp"
 )
 if old_sources not in cmake:
-    raise SystemExit("A lista de fontes QML upstream mudou; revise a integração antes de continuar.")
+    raise SystemExit("The upstream QML source list changed; review the integration before continuing.")
 cmake = cmake.replace(old_sources, new_sources, 1)
 
 old_link = "    Qt6::DBus\n    waywallen_display_static)"
 new_link = "    Qt6::DBus\n    Qt6::WebSockets\n    waywallen_display_static)"
 if old_link not in cmake:
-    raise SystemExit("O bloco de link QML upstream mudou; revise a integração antes de continuar.")
+    raise SystemExit("The upstream QML link block changed; review the integration before continuing.")
 cmake = cmake.replace(old_link, new_link, 1)
 cmake_path.write_text(cmake, encoding="utf-8")
 
@@ -111,10 +111,10 @@ if plugin.get("Id") != package_id:
     raise SystemExit("The legacy Plasma package ID was not preserved.")
 for path in (display / "CMakeLists.txt", display / "plugins/qml/CMakeLists.txt"):
     if "org.waywallen.kde/contents/" in path.read_text(encoding="utf-8"):
-        raise SystemExit(f"Um caminho do pacote ainda usa o ID antigo: {path}")
+        raise SystemExit(f"A package path still uses the old ID: {path}")
 if not (display / "plugins/qml/WaywallenControl.cpp").is_file():
     raise SystemExit("The control client was not copied.")
-print("Painel integrado do Plasma e cliente WebSocket instalados na árvore de build.")
+print("Integrated Plasma panel and WebSocket client installed into the build tree.")
 PY
 
 git -C "$display_dir" diff --check
