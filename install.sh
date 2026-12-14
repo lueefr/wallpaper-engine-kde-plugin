@@ -6,6 +6,7 @@ readonly REPOSITORY="lueefr/wallpaper-engine-kde-plugin"
 readonly RELEASE_TAG="integrated-nightly"
 readonly KDE_PACKAGE_ID="com.github.catsout.wallpaperEngineKde"
 readonly OWE_PLUGIN_ID="org.waywallen.open-wallpaper-engine"
+readonly VIDEO_PLUGIN_ID="org.waywallen.video"
 readonly CONTROL_PORT="49273"
 
 info() {
@@ -307,10 +308,9 @@ rm -rf "$BACKUP_RUNTIME_DIR"
 
 info "Installing Open Wallpaper Engine automatically"
 mkdir -p "$PLUGIN_ROOT"
-python3 - "${PACKAGES[open_wallpaper_engine]}" "$PLUGIN_ROOT" "$OWE_PLUGIN_ID" <<'PY' || fail "Could not install the Open Wallpaper Engine plugin."
+python3 - "${PACKAGES[open_wallpaper_engine]}" "$PLUGIN_ROOT" "$OWE_PLUGIN_ID" "$VIDEO_PLUGIN_ID" <<'PY' || fail "Could not install the Open Wallpaper Engine and video runtime bundle."
 import os
 import pathlib
-import re
 import shutil
 import stat
 import sys
@@ -318,34 +318,48 @@ import tempfile
 import tomllib
 import zipfile
 
-archive_path, root_text, expected_id = sys.argv[1:]
+archive_path, root_text, expected_id, expected_video_id = sys.argv[1:]
 root = pathlib.Path(root_text)
 root.mkdir(parents=True, exist_ok=True)
 
-with zipfile.ZipFile(archive_path) as archive:
-    manifest_name = next(
-        (
-            name for name in archive.namelist()
-            if pathlib.PurePosixPath(name).name == "plugin.toml"
-        ),
-        None,
-    )
-    if manifest_name is None:
-        raise SystemExit("The OWE package does not contain plugin.toml.")
-    manifest = tomllib.loads(archive.read(manifest_name).decode("utf-8"))
+def remove_path(path):
+    if path.is_symlink() or not path.is_dir():
+        path.unlink(missing_ok=True)
+    elif path.exists():
+        shutil.rmtree(path)
 
-plugin_id = manifest.get("plugin", {}).get("id", "")
-if plugin_id != expected_id:
-    raise SystemExit(f"ID OWE inesperado: {plugin_id!r}")
-if not re.fullmatch(r"[A-Za-z0-9._-]+", plugin_id):
-    raise SystemExit("Unsafe plugin ID.")
+def read_plugin_id(path):
+    if not path.is_file():
+        raise SystemExit(f"Plugin manifest is missing: {path}")
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    return data.get("plugin", {}).get("id", "")
 
 stage = pathlib.Path(tempfile.mkdtemp(prefix=".owe-install-", dir=root))
-backup = root / f".{plugin_id}.backup-{os.getpid()}"
-target = root / plugin_id
+main_stage = stage / "main"
+video_stage = stage / "video"
+runtime_stage = stage / "runtime"
+main_stage.mkdir()
+video_stage.mkdir()
+runtime_stage.mkdir()
+
+targets = [
+    (root / expected_id, main_stage),
+    (root / expected_video_id, video_stage),
+    (root.parent / ".runtime", runtime_stage),
+]
+backups = []
+installed = []
 
 try:
     with zipfile.ZipFile(archive_path) as archive:
+        names = archive.namelist()
+        if "plugin.toml" not in names:
+            raise SystemExit("The OWE package does not contain plugin.toml.")
+        manifest = tomllib.loads(archive.read("plugin.toml").decode("utf-8"))
+        plugin_id = manifest.get("plugin", {}).get("id", "")
+        if plugin_id != expected_id:
+            raise SystemExit(f"Unexpected OWE plugin ID: {plugin_id!r}")
+
         for entry in archive.infolist():
             relative = pathlib.PurePosixPath(entry.filename.replace("\\", "/"))
             parts = tuple(part for part in relative.parts if part not in ("", ".", "./"))
@@ -354,11 +368,34 @@ try:
             if relative.is_absolute() or any(part == ".." for part in parts):
                 raise SystemExit(f"Unsafe path in ZIP archive: {entry.filename!r}")
 
+            if parts[0] == "bundled-plugins":
+                if len(parts) == 1:
+                    continue
+                if parts[1] != expected_video_id:
+                    raise SystemExit(f"Unexpected bundled plugin path: {entry.filename!r}")
+                destination = video_stage.joinpath(*parts[2:])
+                is_runtime = False
+            elif parts[0] == "bundled-runtime":
+                if len(parts) == 1:
+                    continue
+                destination = runtime_stage.joinpath(*parts[1:])
+                is_runtime = True
+            else:
+                destination = main_stage.joinpath(*parts)
+                is_runtime = False
+
             mode = entry.external_attr >> 16
             if stat.S_ISLNK(mode):
-                raise SystemExit(f"Symbolic links are not allowed in the ZIP archive: {entry.filename!r}")
+                if not is_runtime:
+                    raise SystemExit(f"Symbolic links are not allowed in plugin files: {entry.filename!r}")
+                target_text = archive.read(entry).decode("utf-8")
+                target_path = pathlib.PurePosixPath(target_text)
+                if target_path.is_absolute() or ".." in target_path.parts or not target_path.parts:
+                    raise SystemExit(f"Unsafe runtime library symlink: {entry.filename!r}")
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.symlink_to(target_text)
+                continue
 
-            destination = stage.joinpath(*parts)
             if entry.is_dir():
                 destination.mkdir(parents=True, exist_ok=True)
                 continue
@@ -371,29 +408,62 @@ try:
             if permissions:
                 destination.chmod(permissions)
 
-    if not (stage / "plugin.toml").is_file() or not (stage / "files.txt").is_file():
+    if not (main_stage / "files.txt").is_file():
         raise SystemExit("The extracted OWE package is incomplete.")
+    if read_plugin_id(main_stage / "plugin.toml") != expected_id:
+        raise SystemExit("The extracted OWE plugin ID does not match the expected ID.")
 
-    if target.is_symlink():
-        raise SystemExit(f"O diretório OWE existente é um link simbólico: {target}")
-    if target.exists():
-        os.replace(target, backup)
+    if not (video_stage / "files.txt").is_file():
+        raise SystemExit("The bundled Waywallen video plugin is incomplete.")
+    if read_plugin_id(video_stage / "plugin.toml") != expected_video_id:
+        raise SystemExit("The bundled video plugin ID does not match the expected ID.")
+    video_renderer = video_stage / "bin" / "waywallen-video-renderer"
+    if not video_renderer.is_file():
+        raise SystemExit("The bundled Waywallen video renderer is missing.")
+    video_renderer.chmod(video_renderer.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+    runtime_lib = runtime_stage / "lib"
+    required_libraries = (
+        "libwaywallen-bridge.so",
+        "libavcodec.so.61",
+        "libavformat.so.61",
+        "libavutil.so.59",
+        "libswscale.so.8",
+        "libswresample.so.5",
+    )
+    missing = [name for name in required_libraries if not (runtime_lib / name).exists()]
+    if missing:
+        raise SystemExit("The bundled renderer runtime is incomplete: " + ", ".join(missing))
+
+    for target, source in targets:
+        if target.is_symlink():
+            raise SystemExit(f"Refusing to replace a plugin/runtime symlink: {target}")
 
     try:
-        os.replace(stage, target)
+        for target, source in targets:
+            backup = stage / f"backup-{target.name}"
+            had_backup = target.exists()
+            if had_backup:
+                os.replace(target, backup)
+            backups.append((target, backup, had_backup))
+            try:
+                os.replace(source, target)
+            except Exception:
+                if had_backup and backup.exists():
+                    os.replace(backup, target)
+                raise
+            installed.append(target)
     except Exception:
-        if backup.exists():
-            os.replace(backup, target)
+        for target, backup, had_backup in reversed(backups):
+            if target in installed:
+                remove_path(target)
+            if had_backup and backup.exists():
+                os.replace(backup, target)
         raise
 
-    if backup.exists():
-        shutil.rmtree(backup)
-    print(f"OWE plugin installed: {plugin_id}")
+    print("OWE, Waywallen video renderer, bridge and FFmpeg runtime installed.")
 finally:
-    if stage.exists():
-        shutil.rmtree(stage, ignore_errors=True)
-    if backup.exists() and target.exists():
-        shutil.rmtree(backup, ignore_errors=True)
+    shutil.rmtree(stage, ignore_errors=True)
 PY
 
 info "Installing the integrated KDE Plasma wallpaper package"
