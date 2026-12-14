@@ -292,7 +292,7 @@ jobs:
             libpulse-dev libspa-0.2-dev libxkbcommon-dev libx11-dev \
             libxrandr-dev liblz4-dev libvulkan-dev libopenal-dev \
             libjpeg-dev libx11-dev x11proto-dev \
-            libwayland-dev libwayland-bin wayland-protocols
+            libwayland-dev libwayland-bin wayland-protocols patchelf
 
       - name: Install Miniconda
         run: |
@@ -311,7 +311,7 @@ jobs:
       - name: Compute immutable OWE cache key
         id: owe-cache-key
         env:
-          CACHE_KEY: owe-plugin-build-v2-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.owe_sha }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ hashFiles('distribution/.github/workflows/build-integrated-bundle.yml', 'distribution/scripts/apply-owe-compat.sh', 'distribution/patches/open-wallpaper-engine/**') }}
+          CACHE_KEY: owe-plugin-build-v2-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.owe_sha }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ hashFiles('distribution/.github/workflows/build-integrated-bundle.yml', 'distribution/scripts/apply-owe-compat.sh', 'distribution/scripts/package-owe-runtime.sh', 'distribution/patches/open-wallpaper-engine/**') }}
         run: printf 'key=%s\n' "$CACHE_KEY" >> "$GITHUB_OUTPUT"
       - name: Restore OWE build and artifact cache
         id: owe-cache
@@ -324,6 +324,7 @@ jobs:
             open-wallpaper-engine/build/waywallen-bridge-install
             open-wallpaper-engine/build/waywallen-plugin-bundle
             open-wallpaper-engine/build/waywallen-plugin-symbols
+            open-wallpaper-engine/build/waywallen-video-plugin-install
             open-wallpaper-engine/dist
             waywallen-src/build/.cache
             waywallen-src/build/release
@@ -348,6 +349,13 @@ jobs:
         working-directory: open-wallpaper-engine
         run: bash ./scripts/build_waywallen_plugin.sh
 
+      - name: Bundle the Waywallen video renderer and relocatable shared libraries
+        if: steps.owe-cache.outputs.cache-hit != 'true'
+        run: |
+          bash distribution/scripts/package-owe-runtime.sh \
+            "$GITHUB_WORKSPACE/open-wallpaper-engine" \
+            "$GITHUB_WORKSPACE/waywallen-src"
+
       - name: Validate cached or rebuilt OWE package
         run: |
           shopt -s nullglob
@@ -358,6 +366,31 @@ jobs:
           }
           test -s "${packages[0]}"
           unzip -t "${packages[0]}" >/dev/null
+          python3 - "${packages[0]}" <<'PY'
+          import sys
+          import zipfile
+
+          required = (
+              "plugin.toml",
+              "bin/owe-scene",
+              "bin/weweb/owe-web",
+              "bundled-plugins/org.waywallen.video/plugin.toml",
+              "bundled-plugins/org.waywallen.video/files.txt",
+              "bundled-plugins/org.waywallen.video/bin/waywallen-video-renderer",
+              "bundled-runtime/lib/libwaywallen-bridge.so",
+              "bundled-runtime/lib/libavcodec.so.61",
+              "bundled-runtime/lib/libavformat.so.61",
+              "bundled-runtime/lib/libavutil.so.59",
+              "bundled-runtime/lib/libswscale.so.8",
+              "bundled-runtime/lib/libswresample.so.5",
+          )
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              names = set(archive.namelist())
+          missing = [name for name in required if name not in names]
+          if missing:
+              raise SystemExit("OWE package is missing required files: " + ", ".join(missing))
+          print("Verified OWE scene/web binaries, Waywallen video plugin, bridge and FFmpeg runtime.")
+          PY
 
       - name: Upload patched OWE package
         uses: actions/upload-artifact@v4
@@ -378,6 +411,7 @@ jobs:
             open-wallpaper-engine/build/waywallen-bridge-install
             open-wallpaper-engine/build/waywallen-plugin-bundle
             open-wallpaper-engine/build/waywallen-plugin-symbols
+            open-wallpaper-engine/build/waywallen-video-plugin-install
             open-wallpaper-engine/dist
             waywallen-src/build/.cache
             waywallen-src/build/release
