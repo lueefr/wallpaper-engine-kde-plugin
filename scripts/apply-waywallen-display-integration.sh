@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 fail() {
-    printf 'Erro na integração KDE: %s\n' "$*" >&2
+    printf 'KDE integration error: %s\n' "$*" >&2
     exit 1
 }
 
@@ -10,8 +10,8 @@ fail() {
 display_dir="$(cd "$1" && pwd -P)"
 source_root="$(cd "$(dirname "$0")/.." && pwd -P)/integrations/waywallen-display"
 
-[[ -f "$display_dir/plugins/qml/CMakeLists.txt" ]] || fail "CMakeLists.txt do módulo QML não encontrado"
-[[ -f "$display_dir/extensions/kde/package/contents/ui/config.qml" ]] || fail "config.qml upstream não encontrado"
+[[ -f "$display_dir/plugins/qml/CMakeLists.txt" ]] || fail "QML module CMakeLists.txt was not found"
+[[ -f "$display_dir/extensions/kde/package/contents/ui/config.qml" ]] || fail "Upstream config.qml was not found"
 
 python3 - "$display_dir" "$source_root" <<'PY'
 import json
@@ -56,12 +56,12 @@ for name in (
 ):
     source_file = source / "plugins/qml" / name
     if not source_file.is_file():
-        raise SystemExit(f"Arquivo de integração ausente: {source_file}")
+        raise SystemExit(f"Missing integration file: {source_file}")
     shutil.copy2(source_file, display / "plugins/qml" / name)
 
 config_source = source / "extensions/kde/package/contents/ui/config.qml"
 if not config_source.is_file():
-    raise SystemExit("A configuração integrada do Plasma não foi encontrada.")
+    raise SystemExit("The integrated Plasma configuration was not found.")
 shutil.copy2(
     config_source,
     display / "extensions/kde/package/contents/ui/config.qml",
@@ -104,14 +104,14 @@ metadata_path.write_text(
 )
 
 if "Qt6::WebSockets" not in cmake:
-    raise SystemExit("Qt WebSockets não foi adicionado ao módulo.")
+    raise SystemExit("Qt WebSockets was not added to the module.")
 if plugin.get("Id") != package_id:
-    raise SystemExit("O ID legado do pacote Plasma não foi preservado.")
+    raise SystemExit("The legacy Plasma package ID was not preserved.")
 for path in (display / "CMakeLists.txt", display / "plugins/qml/CMakeLists.txt"):
     if "org.waywallen.kde/contents/" in path.read_text(encoding="utf-8"):
         raise SystemExit(f"Um caminho do pacote ainda usa o ID antigo: {path}")
 if not (display / "plugins/qml/WaywallenControl.cpp").is_file():
-    raise SystemExit("O cliente de controle não foi copiado.")
+    raise SystemExit("The control client was not copied.")
 print("Painel integrado do Plasma e cliente WebSocket instalados na árvore de build.")
 PY
 

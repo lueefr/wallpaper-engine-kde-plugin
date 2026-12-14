@@ -25,7 +25,7 @@ ColumnLayout {
     property string _probeError: ""
     property string _libVersion: ""
     property var targetModel: {
-        var result = [{ label: "Todas as telas", id: "" }];
+        var result = [{ label: "All displays", id: "" }];
         for (var i = 0; i < control.displays.length; ++i) {
             var display = control.displays[i];
             if (display.selectable) {
@@ -62,7 +62,7 @@ ColumnLayout {
     function _probeModule() {
         const c = Qt.createComponent("Plugin/PluginInfo.qml", Component.PreferSynchronous, root);
         if (!c) {
-            root._probeError = "Não foi possível carregar o módulo de exibição Waywallen.";
+            root._probeError = "Failed to load the Waywallen display module.";
             root._libVersion = "";
             return;
         }
@@ -96,9 +96,9 @@ ColumnLayout {
         currentIndex: root.selectedTab
         onCurrentIndexChanged: root.selectedTab = currentIndex
 
-        QQC2.TabButton { text: "Biblioteca" }
+        QQC2.TabButton { text: "Library" }
         QQC2.TabButton { text: "Workshop" }
-        QQC2.TabButton { text: "Tela e serviço" }
+        QQC2.TabButton { text: "Display and service" }
     }
 
     StackLayout {
@@ -120,13 +120,13 @@ ColumnLayout {
                     QQC2.Label {
                         Layout.fillWidth: true
                         text: control.connected
-                              ? "Serviço conectado"
-                              : "Conectando ao serviço em segundo plano…"
+                              ? "Service connected"
+                              : "Connecting to the background service…"
                         color: control.connected ? Kirigami.Theme.positiveTextColor
                                                  : Kirigami.Theme.neutralTextColor
                     }
                     QQC2.Button {
-                        text: "Atualizar"
+                        text: "Refresh"
                         enabled: control.connected && !control.busy
                         onClicked: control.refresh()
                     }
@@ -136,7 +136,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     visible: control.libraries.length > 0
                     text: control.libraries.length === 1
-                          ? "Biblioteca: " + control.libraries[0].path
+                          ? "Library: " + control.libraries[0].path
                           : control.libraries.length + " bibliotecas Steam encontradas"
                     elide: Text.ElideMiddle
                 }
@@ -154,8 +154,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     text: control.connected
-                          ? "Nenhum wallpaper local foi encontrado. Verifique se o Wallpaper Engine está instalado no Steam e clique em Atualizar."
-                          : "O serviço Waywallen ainda não está disponível. Ele será reconectado automaticamente."
+                          ? "No local wallpapers were found. Make sure Wallpaper Engine is installed through Steam, then click Refresh."
+                          : "The Waywallen service is not available yet. It will reconnect automatically."
                 }
 
                 ListView {
@@ -215,7 +215,7 @@ ColumnLayout {
                                         onClicked: root.applyWallpaper(modelData.id)
                                     }
                                     QQC2.Button {
-                                        text: "Propriedades"
+                                        text: "Properties"
                                         onClicked: control.loadWallpaper(modelData.id)
                                     }
                                 }
@@ -236,7 +236,7 @@ ColumnLayout {
 
                     QQC2.Label {
                         Layout.fillWidth: true
-                        text: "Propriedades · " + (control.selectedWallpaper.name || "")
+                        text: "Properties · " + (control.selectedWallpaper.name || "")
                         font.bold: true
                         font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.1
                         wrapMode: Text.Wrap
@@ -248,7 +248,7 @@ ColumnLayout {
                                  (control.selectedWallpaper.properties || []).length === 0
                         opacity: 0.7
                         wrapMode: Text.Wrap
-                        text: "Este wallpaper não expõe propriedades editáveis."
+                        text: "This wallpaper does not expose editable properties."
                     }
 
                     Repeater {
@@ -380,7 +380,7 @@ ColumnLayout {
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: "Pesquise e assine wallpapers do Steam Workshop sem abrir a interface do Waywallen."
+                    text: "Search and subscribe to Steam Workshop wallpapers without opening the Waywallen GUI."
                 }
 
                 RowLayout {
@@ -388,11 +388,11 @@ ColumnLayout {
                     QQC2.TextField {
                         id: workshopQuery
                         Layout.fillWidth: true
-                        placeholderText: "Pesquisar no Workshop…"
+                        placeholderText: "Search the Workshop…"
                         onAccepted: control.searchWorkshop(text)
                     }
                     QQC2.Button {
-                        text: "Pesquisar"
+                        text: "Search"
                         enabled: control.connected && workshopQuery.text.length > 0
                         onClicked: control.searchWorkshop(workshopQuery.text)
                     }
@@ -401,17 +401,17 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true
                     QQC2.Button {
-                        text: "Entrar com Steam"
+                        text: "Sign in with Steam"
                         enabled: control.connected
                         onClicked: control.beginSteamLogin()
                     }
                     QQC2.Button {
-                        text: "Sair da Steam"
+                        text: "Sign out of Steam"
                         enabled: control.connected
                         onClicked: control.signOutSteam()
                     }
                     QQC2.Button {
-                        text: "Cancelar"
+                        text: "Cancel"
                         visible: control.qrImage.length > 0
                         onClicked: control.cancelSteamLogin()
                     }
@@ -445,7 +445,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     opacity: 0.7
-                    text: "A assinatura é feita pelo serviço Steam. Para que o cliente Steam baixe os itens assinados, mantenha o Steam desktop aberto. O instalador já prepara o plugin OWE; não é necessário instalá-lo manualmente."
+                    text: "Subscriptions are handled by Steam. Keep the Steam desktop client running so it can download subscribed items. The installer already installs the OWE plugin; no manual installation is required."
                 }
 
                 ListView {
@@ -484,7 +484,7 @@ ColumnLayout {
                                     opacity: 0.7
                                 }
                                 QQC2.Button {
-                                    text: modelData.subscribed ? "Remover assinatura" : "Assinar"
+                                    text: modelData.subscribed ? "Unsubscribe" : "Subscribe"
                                     enabled: control.connected
                                     onClicked: control.subscribeWorkshopItem(
                                                    modelData.id, !modelData.subscribed)
@@ -515,28 +515,28 @@ ColumnLayout {
                 QQC2.TextField {
                     Layout.fillWidth: true
                     text: cfg_DisplayName
-                    placeholderText: "Nome automático por tela"
+                    placeholderText: "Automatic per-display name"
                     onTextChanged: cfg_DisplayName = text
                 }
                 QQC2.CheckBox {
-                    text: "Exibir diagnóstico do display"
+                    text: "Show display diagnostics"
                     checked: cfg_ShowDiagnostics
                     onToggled: cfg_ShowDiagnostics = checked
                 }
                 QQC2.CheckBox {
-                    text: "Encaminhar eventos do mouse ao wallpaper"
+                    text: "Forward mouse events to the wallpaper"
                     checked: cfg_MouseForward
                     onToggled: cfg_MouseForward = checked
                 }
                 QQC2.CheckBox {
-                    text: "Usar a cor de destaque do wallpaper"
+                    text: "Use the wallpaper's accent color"
                     checked: cfg_AccentColorFromWallpaper
                     onToggled: cfg_AccentColorFromWallpaper = checked
                 }
 
                 QQC2.Label {
                     Layout.fillWidth: true
-                    text: "Telas detectadas"
+                    text: "Detected displays"
                     font.bold: true
                 }
                 Repeater {
@@ -551,7 +551,7 @@ ColumnLayout {
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: "O serviço de renderização funciona em segundo plano e não instala nem inicia a interface gráfica do Waywallen."
+                    text: "The rendering service runs in the background. The Waywallen GUI is neither installed nor launched."
                     opacity: 0.75
                 }
 

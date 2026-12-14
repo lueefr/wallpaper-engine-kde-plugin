@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-fail() { printf 'Falha ao construir o runtime Waywallen nativo: %s\n' "$*" >&2; exit 1; }
+fail() { printf 'Failed to build the native Waywallen runtime: %s\n' "$*" >&2; exit 1; }
 [[ $# -eq 5 ]] || fail "uso: $0 WAYWALLEN_SRC DISPLAY_SRC OUTPUT_DIR ARCH VERSION"
 waywallen_dir="$(cd "$1" && pwd -P)"
 display_dir="$(cd "$2" && pwd -P)"
@@ -12,11 +12,11 @@ version="$5"
 case "$(uname -m)" in
     x86_64) actual_arch="x86_64" ;;
     aarch64|arm64) actual_arch="aarch64" ;;
-    *) fail "arquitetura do runner não suportada: $(uname -m)" ;;
+    *) fail "unsupported runner architecture: $(uname -m)" ;;
 esac
-[[ "$actual_arch" == "$expected_arch" ]] || fail "runner $actual_arch não corresponde à arquitetura pedida $expected_arch"
+[[ "$actual_arch" == "$expected_arch" ]] || fail "runner architecture $actual_arch does not match requested architecture $expected_arch"
 for command_name in cargo glslangValidator protoc pkg-config tar ldd; do
-    command -v "$command_name" >/dev/null 2>&1 || fail "ferramenta necessária não encontrada: $command_name"
+    command -v "$command_name" >/dev/null 2>&1 || fail "required tool was not found: $command_name"
 done
 pkg-config --exists libpulse || fail "libpulse-dev é necessário para compilar o adaptador de áudio"
 pkg-config --exists egl glesv2 vulkan || fail "headers pkg-config de EGL, GLESv2 e Vulkan são necessários"
@@ -49,18 +49,18 @@ APPEOF
 chmod 0755 "$runtime_dir/waywallen-launcher"
 for binary in waywallen waywallen-layer-shell waywallen-x11; do
     binary_path="$runtime_dir/bin/$binary"
-    [[ -x "$binary_path" ]] || fail "binário ausente ou não executável: $binary"
-    ldd "$binary_path" > "$tmp_dir/$binary.ldd" || fail "não foi possível inspecionar dependências de $binary"
+    [[ -x "$binary_path" ]] || fail "binary is missing or not executable: $binary"
+    ldd "$binary_path" > "$tmp_dir/$binary.ldd" || fail "could not inspect dependencies for $binary"
     missing="$(grep 'not found' "$tmp_dir/$binary.ldd" || true)"
-    [[ -z "$missing" ]] || fail "$binary possui dependência dinâmica ausente: $missing"
+    [[ -z "$missing" ]] || fail "$binary has a missing shared-library dependency: $missing"
 done
 mkdir -p "$output_dir"
 archive="$output_dir/waywallen-runtime-$version-$expected_arch.tar.gz"
 rm -f "$archive"
 tar -C "$tmp_dir" -czf "$archive" waywallen-runtime
-tar -tzf "$archive" > "$tmp_dir/archive.list" || fail "Não foi possível listar o runtime empacotado"
-grep -Fxq 'waywallen-runtime/waywallen-launcher' "$tmp_dir/archive.list" || fail "Launcher ausente no pacote"
+tar -tzf "$archive" > "$tmp_dir/archive.list" || fail "Could not list the packaged runtime"
+grep -Fxq 'waywallen-runtime/waywallen-launcher' "$tmp_dir/archive.list" || fail "Launcher is missing from the package"
 for binary in waywallen waywallen-layer-shell waywallen-x11; do
-    grep -Fxq "waywallen-runtime/bin/$binary" "$tmp_dir/archive.list" || fail "$binary ausente no pacote"
+    grep -Fxq "waywallen-runtime/bin/$binary" "$tmp_dir/archive.list" || fail "$binary is missing from the package"
 done
 printf '\nRuntime nativo criado: %s\n' "$archive"
