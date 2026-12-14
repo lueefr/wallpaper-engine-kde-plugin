@@ -33,6 +33,86 @@ git -C "$waywallen_dir" diff --check
 grep -Fq 'liimage = { version = "0.1.0" }' "$manifest" \
     || fail "a correção de liimage não foi aplicada"
 
+# rstd-std 0.1.18 uses POSIX threads but omitted usage.threads on Linux.
+# Patch the exact locked source revision and route every RSTD package through
+# that same workspace so no duplicate registry/path package identities appear.
+readonly RSTD_COMMIT="f719d844b2de960ef51011e52e0c03e14c49f634"
+readonly RSTD_PACKAGES=(
+    rstd-alloc rstd-argparse rstd-basic rstd-bench rstd-core rstd-cppstd
+    rstd-dlopn rstd-json rstd-log rstd-macro rstd-nostd rstd-parse
+    rstd-runtime rstd-serde rstd-std rstd-test rstd-toml
+)
+rstd_dir="$waywallen_dir/build/compat/rstd"
+mkdir -p "$(dirname "$rstd_dir")"
+
+if [[ ! -d "$rstd_dir/.git" ]]; then
+    [[ ! -e "$rstd_dir" ]] || fail "diretório RSTD existe, mas não é um repositório Git"
+    git clone --filter=blob:none --no-checkout \
+        https://github.com/litocpp/rstd.git "$rstd_dir"
+fi
+
+git -C "$rstd_dir" fetch --depth=1 origin "$RSTD_COMMIT"
+git -C "$rstd_dir" checkout --force --detach "$RSTD_COMMIT"
+[[ "$(git -C "$rstd_dir" rev-parse HEAD)" == "$RSTD_COMMIT" ]] \
+    || fail "a revisão RSTD não corresponde à versão bloqueada 0.1.18"
+
+rstd_root="$rstd_dir/lito.toml"
+rstd_manifest="$rstd_dir/src/std/lito.toml"
+[[ -f "$rstd_root" && -f "$rstd_manifest" ]] \
+    || fail "workspace RSTD 0.1.18 incompleto"
+grep -Fq 'version = "0.1.18"' "$rstd_root" \
+    || fail "a revisão RSTD não declara a versão 0.1.18"
+
+python3 - "$rstd_manifest" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+source = path.read_text(encoding="utf-8")
+linux_threads = """[[when]]
+condition = 'target.os == "linux" || target.os == "android"'
+[when.usage]
+threads = true
+
+"""
+windows_block = """[[when]]
+condition = 'target.os == "windows"'
+[when.usage]
+system-libraries = ["ntdll"]
+"""
+
+if 'condition = \'target.os == "linux" || target.os == "android"\'' in source:
+    if 'threads = true' not in source:
+        raise SystemExit("RSTD Linux/Android usage block exists without threads = true.")
+elif windows_block in source:
+    source = source.replace(windows_block, linux_threads + windows_block, 1)
+else:
+    raise SystemExit("RSTD 0.1.18 manifest changed; cannot safely add POSIX thread usage.")
+
+path.write_text(source, encoding="utf-8")
+PY
+
+config_file="$waywallen_dir/lito-config.toml"
+expected_config="$waywallen_dir/build/compat/lito-config.toml"
+{
+    printf '[patch.litocpp]\\n'
+    for package in "${RSTD_PACKAGES[@]}"; do
+        printf '%s = { path = "build/compat/rstd" }\\n' "$package"
+    done
+} > "$expected_config"
+
+if [[ -e "$config_file" ]]; then
+    cmp -s "$expected_config" "$config_file" \
+        || fail "lito-config.toml já existe e não corresponde ao patch RSTD esperado"
+else
+    cp "$expected_config" "$config_file"
+fi
+
+grep -Fq 'threads = true' "$rstd_manifest" \
+    || fail "rstd-std não declara o requisito POSIX de threads"
+grep -Fq 'rstd-std = { path = "build/compat/rstd" }' "$config_file" \
+    || fail "patch local de rstd-std não foi configurado"
+
 build_script="$waywallen_dir/scripts/build_appimage.sh"
 [[ -f "$build_script" ]] || fail "scripts/build_appimage.sh não encontrado"
 [[ -x /usr/bin/pkg-config ]] || fail "/usr/bin/pkg-config não encontrado"
