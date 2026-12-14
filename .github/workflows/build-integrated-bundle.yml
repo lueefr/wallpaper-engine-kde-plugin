@@ -343,7 +343,7 @@ jobs:
         if: steps.owe-cache.outputs.cache-hit != 'true'
         env:
           LITO_VERSION: v0.8.17
-          LITO_ARCH: §{{ matrix.arch }}
+          LITO_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           case "$LITO_ARCH" in
@@ -367,13 +367,13 @@ jobs:
           archive="lito-$LITO_VERSION-linux-$LITO_ARCH.tar.gz"
           archive_path="$RUNNER_TEMP/$archive"
           archive_url="https://github.com/litocpp/lito/releases/download/$LITO_VERSION/$archive"
-          curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 \\
+          curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 \
             "$archive_url" --output "$archive_path"
           printf '%s  %s\n' "$expected_sha256" "$archive_path" | sha256sum --check --status
 
           install -d "$HOME/.local/bin"
-          tar -xOzf "$archive_path" \\
-            "lito-$LITO_VERSION-linux-$LITO_ARCH/bin/lito" \\
+          tar -xOzf "$archive_path" \
+            "lito-$LITO_VERSION-linux-$LITO_ARCH/bin/lito" \
             > "$HOME/.local/bin/lito.tmp"
           test -s "$HOME/.local/bin/lito.tmp"
           chmod 0755 "$HOME/.local/bin/lito.tmp"
