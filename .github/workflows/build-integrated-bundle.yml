@@ -552,7 +552,7 @@ jobs:
           grep -Fxq "$ui_root/config.qml" <<< "$entries"
           grep -Fxq "$ui_root/WaywallenConfigurationContent.qml" <<< "$entries"
           grep -Fxq "$ui_root/Plugin/WaywallenDisplayEmbed/libwaywallen-display-qml.so" <<< "$entries"
-          grep -Fq 'sourceComponent: root.contentComponent' <<< "$config"
+          grep -Fq 'contentLoader.sourceComponent = root.contentComponent' <<< "$config"
           grep -Fq 'property string loadError' <<< "$config"
           grep -Fq 'root.reportLoadError(root.contentComponent.errorString())' <<< "$config"
           grep -Fq 'WW.WaywallenControl' <<< "$content"
