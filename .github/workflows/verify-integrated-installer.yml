@@ -80,6 +80,9 @@ jobs:
                   key_prefix,
                   "restore-keys:",
                   f"steps.{cache_id}.outputs.cache-hit != 'true'",
+                  "hashFiles(",
+                  "matrix.arch",
+                  "needs.resolve.outputs.",
                   output_path,
               )
               missing = [value for value in required if value not in block]
@@ -89,6 +92,10 @@ jobs:
               save = block.find("actions/cache/save@v4")
               if upload < 0 or save < upload:
                   raise SystemExit(f"{name} cache must only be saved after artifact upload succeeds.")
+              if f"steps.{cache_id}.outputs.cache-hit != 'true'" not in block:
+                  raise SystemExit(f"{name} must skip compilation only on an exact cache hit.")
+              if "hashFiles(" not in block or "matrix.arch" not in block:
+                  raise SystemExit(f"{name} cache key must be scoped to source inputs and architecture.")
           print("Verified independent architecture caches, exact-hit build skipping and success-only cache saves.")
           PY
 

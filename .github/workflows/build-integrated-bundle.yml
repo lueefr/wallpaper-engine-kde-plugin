@@ -196,6 +196,7 @@ jobs:
             waywallen/build/conda-envs/waywallen
             waywallen/build/.cache
             waywallen/build/release
+            waywallen/target
             waywallen/build/tools
             waywallen/build/compat
             waywallen-display-src/target
@@ -265,6 +266,7 @@ jobs:
             waywallen/build/conda-envs/waywallen
             waywallen/build/.cache
             waywallen/build/release
+            waywallen/target
             waywallen/build/tools
             waywallen/build/compat
             waywallen-display-src/target
@@ -357,6 +359,8 @@ jobs:
             open-wallpaper-engine/build/waywallen-plugin-bundle
             open-wallpaper-engine/build/waywallen-plugin-symbols
             open-wallpaper-engine/dist
+            waywallen-src/build/.cache
+            waywallen-src/build/release
             waywallen-src/target
             ~/.local/share/lito
             ~/.cargo/registry
@@ -408,6 +412,8 @@ jobs:
             open-wallpaper-engine/build/waywallen-plugin-bundle
             open-wallpaper-engine/build/waywallen-plugin-symbols
             open-wallpaper-engine/dist
+            waywallen-src/build/.cache
+            waywallen-src/build/release
             waywallen-src/target
             ~/.local/share/lito
             ~/.cargo/registry
