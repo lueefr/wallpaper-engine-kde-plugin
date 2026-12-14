@@ -1,0 +1,41 @@
+name: Verify integrated installer
+
+on:
+  push:
+    branches:
+      - main
+      - "maintenance/**"
+    paths:
+      - "install.sh"
+      - ".github/workflows/verify-integrated-installer.yml"
+  pull_request:
+    paths:
+      - "install.sh"
+      - ".github/workflows/verify-integrated-installer.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate shell syntax
+        run: bash -n install.sh
+
+      - name: Validate embedded Python programs
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          source = pathlib.Path("install.sh").read_text(encoding="utf-8")
+          programs = re.findall(r"<<'PY'[^\\n]*\\n(.*?)\\nPY(?=\\n|$)", source, re.S)
+          if not programs:
+              raise SystemExit("No embedded Python programs found")
+          for index, program in enumerate(programs, start=1):
+              compile(program, f"install.sh:python-block-{index}", "exec")
+          print(f"Validated {len(programs)} embedded Python programs")
+          PY

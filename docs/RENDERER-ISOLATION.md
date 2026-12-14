@@ -1,53 +1,65 @@
-# Renderer isolation and migration notes
+# Arquitetura e isolamento do renderer
 
-## Problem in the legacy plugin
+## Distribuição de instalação única
 
-The legacy plugin renders a Wallpaper Engine scene through a `SceneViewer` QML item. The item is backed by the Vulkan scene renderer, and both are linked into the Qt QML plugin loaded by Plasma.
+Este fork fornece uma distribuição integrada, não um conjunto de instruções para instalar três projetos manualmente. O instalador baixa um único arquivo por arquitetura que contém:
 
-The coupling is visible in the source:
+- O AppImage Waywallen, construído do commit mais recente do upstream.
+- O pacote KDE Plasma de waywallen-display.
+- O plugin Open Wallpaper Engine recompilado com os controles preservados por este fork.
+- Um manifest com versões, commits e artefatos usados.
 
-1. `src/CMakeLists.txt` adds `backend_scene` to the same build as the Plasma QML plugin.
-2. The plugin links `wescene-renderer-qml` directly.
-3. `src/plugin.cpp` registers `scenebackend::SceneObject` as the `SceneViewer` QML type.
-4. `plugin/contents/ui/backend/Scene.qml` instantiates `SceneViewer`.
+O instalador extrai o runtime para uma pasta persistente do usuário, instala o pacote KDE com kpackagetool6, coloca o plugin OWE no diretório de plugins do Waywallen, cria atalhos e configura a inicialização automática. A atualização troca os componentes distribuídos sem remover a biblioteca e as configurações pessoais do Waywallen.
 
-The renderer therefore shares an address space with the process hosting the wallpaper package. Vulkan driver faults, invalid native state, memory corruption, and renderer crashes can terminate `plasmashell`. Catching C++ exceptions or restarting a QML component cannot recover from a process-level fault such as SIGSEGV or SIGABRT.
+O workflow resolve os commits upstream e gera os pacotes x86_64/aarch64. O runtime Waywallen e o bridge usado pelo OWE são compilados a partir do mesmo commit. O pacote de display usa a última release publicada do upstream. Se a versão upstream do OWE mudar e deixar de corresponder ao patch fixado, o workflow não publica um pacote novo até que a compatibilidade seja atualizada.
 
-## Current replacement architecture
+## Problema da implementação clássica
 
-The original project evolved into [Waywallen](https://github.com/waywallen/waywallen). Its KDE integration is separated into the [waywallen-display](https://github.com/waywallen/waywallen-display) project:
+A implementação clássica usa um item QML SceneViewer respaldado pelo renderer Vulkan de cenas. Tanto o item quanto o renderer estão ligados ao plugin QML carregado pelo plasmashell.
 
-- The Waywallen daemon owns wallpaper management and the rendering side.
-- The KDE Plasma extension is a display client built on the `Waywallen.Display` Qt 6 QML plugin.
-- The display protocol transports DMA-BUF frames and acquire/release synchronization fences to the desktop integration.
-- Wallpaper Engine Scene and Web support is supplied by the separate [open-wallpaper-engine](https://github.com/waywallen/open-wallpaper-engine) plugin.
+A ligação aparece no código legado:
 
-This keeps the Wallpaper Engine renderer and its Vulkan work outside `plasmashell`. A renderer/daemon failure can make the wallpaper disappear, but the rendering engine is not loaded as native code in the Plasma shell process. The QML display integration still runs in Plasma, so bugs in that integration or in Plasma itself are outside this isolation boundary.
+1. src/CMakeLists.txt inclui backend_scene no mesmo build do plugin Plasma.
+2. O plugin liga diretamente wescene-renderer-qml.
+3. src/plugin.cpp registra SceneObject como o tipo QML SceneViewer.
+4. plugin/contents/ui/backend/Scene.qml instancia SceneViewer.
 
-## Why not just move the current C++ renderer to a child process?
+Assim, uma falha fatal do driver Vulkan, estado nativo inválido, corrupção de memória ou crash do renderer pode encerrar o processo que hospeda o plugin e derrubar o plasmashell. Capturar exceções C++ não recupera o processo após SIGSEGV ou SIGABRT.
 
-The existing QML item is not a standalone renderer executable. It owns the scene object, Vulkan initialization, external-image swapchain, GL import, QSG texture node, pointer input, and lifecycle callbacks. Moving only `SceneWallpaper` to a child process would leave the parent without a safe frame transport and synchronization contract.
+## Arquitetura integrada
 
-A correct in-process-to-out-of-process migration needs a defined protocol:
+O caminho de renderização é separado:
 
-- Create, resize, pause, resume, and destroy renderer sessions.
-- Pass file descriptors using Unix-domain sockets with `SCM_RIGHTS`; do not send raw descriptor numbers.
-- Share frame buffers through DMA-BUF and explicitly synchronize access with acquire/release fences.
-- Handle device loss, renderer exit, stale frames, display hotplug, and process restart.
-- Keep all scene parsing, shader compilation, Vulkan resource ownership, and wallpaper-controlled code outside the Plasma process.
-- Make the Plasma-side QML item a narrow presentation/input client, not a wrapper around the Vulkan engine.
-- Add an integration test that deliberately crashes the renderer process and verifies that the Plasma host remains alive and can display another wallpaper.
+~~~text
+Wallpaper Engine Scene/Web
+          |
+          v
+OWE renderer subprocess
+          |
+          v
+Waywallen daemon / display protocol
+          |
+          | DMA-BUF frames + synchronization fences
+          v
+waywallen-display KDE client (QML)
+          |
+          v
+plasmashell / desktop
+~~~
 
-The Waywallen projects already provide this separate display protocol and Plasma integration. Reimplementing the same boundary in this archived plugin would duplicate a maintained subsystem and would require substantially more work than a CMake or Qt API update.
+O daemon Waywallen controla o runtime e os processos de renderer. O OWE Vulkan não é carregado como biblioteca nativa dentro do plasmashell. O cliente KDE recebe frames usando o protocolo de display e os buffers DMA-BUF, sem incorporar o renderer de cenas no shell.
 
-## Compatibility and release references
+Se o processo do renderer falhar, o wallpaper pode parar ou desaparecer, mas o processo do Plasma não depende do endereço de memória do renderer. O próprio pacote QML de exibição ainda é carregado pelo Plasma; bugs nessa integração ou no shell continuam podendo causar falhas do desktop. A fronteira de isolamento protege contra crashes no renderer, não contra todo defeito possível no KDE.
 
-As of 13 December 2026:
+## Instalação e atualização
 
-- [KDE Plasma 6.8.4 source release](https://download.kde.org/stable/plasma/6.8.4/)
-- [Waywallen v0.6.3](https://github.com/waywallen/waywallen/releases/tag/v0.6.3)
-- [waywallen-display v0.4.10](https://github.com/waywallen/waywallen-display/releases/tag/v0.4.10)
-- [open-wallpaper-engine v0.4.2](https://github.com/waywallen/open-wallpaper-engine/releases/tag/v0.4.2)
-- [Waywallen KDE installation instructions](https://github.com/waywallen/waywallen-display/blob/main/extensions/kde/README.md)
+A instalação suportada é pelo script install.sh, que baixa apenas o pacote integrado da arquitetura detectada, valida SHA-256 e configura os três componentes. Não é necessário buscar AppImage, display ZIP e OWE ZIP individualmente.
 
-These release links are external projects' downloads. This legacy repository does not publish compatible replacement binaries of its own.
+O arquivo integrado inclui um manifest com os commits usados, permitindo reproduzir e auditar cada distribuição. O código antigo permanece no repositório apenas como referência histórica e não é carregado pela distribuição Waywallen.
+
+## Referências de implementação
+
+- [Waywallen](https://github.com/waywallen/waywallen)
+- [waywallen-display](https://github.com/waywallen/waywallen-display)
+- [Open Wallpaper Engine](https://github.com/waywallen/open-wallpaper-engine)
+- [Protocolo e integração KDE](https://github.com/waywallen/waywallen-display/tree/main/extensions/kde)

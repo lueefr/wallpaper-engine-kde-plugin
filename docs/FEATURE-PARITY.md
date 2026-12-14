@@ -1,66 +1,65 @@
-# Feature parity: legacy KDE plugin and Waywallen
+# Compatibilidade de recursos: plugin clássico e distribuição Waywallen
 
-This integration keeps the Wallpaper Engine renderer in Waywallen's renderer process. It does not load OWE's Vulkan code into `plasmashell`.
+A distribuição deste fork instala os três componentes em conjunto: Waywallen, o pacote KDE waywallen-display e o plugin Open Wallpaper Engine (OWE) compilado com a compatibilidade deste repositório. O usuário instala tudo com um único script e baixa um único pacote integrado.
 
-The compatibility patch in `patches/open-wallpaper-engine/0001-preserve-legacy-scene-controls.patch` targets exactly:
+## Componentes e isolamento
 
-`waywallen/open-wallpaper-engine@07621bc70b497b362753063d4afe518139806cc4`
+- Waywallen fornece daemon, gerenciamento de wallpapers e processos de renderização.
+- waywallen-display fornece o cliente de exibição para KDE Plasma 6.
+- OWE fornece o renderer de Wallpaper Engine para cenas e wallpapers Web.
+- O renderer de cenas fica fora do processo plasmashell. A integração QML do KDE recebe os frames através do protocolo de display e DMA-BUF.
 
-It extends the Scene renderer's user properties and runtime controls. It must be applied to that exact source revision and built from source; the published `open-wallpaper-engine v0.4.2` ZIP does not contain this downstream patch.
+O pacote é compilado para x86_64 e aarch64. A versão do Waywallen é resolvida a partir do commit mais recente de main; o pacote de display vem da última release publicada e o bridge de OWE é compilado contra exatamente o mesmo commit de Waywallen usado no pacote.
 
-## Preserved and mapped controls
+## Controles preservados
 
-| Legacy plugin feature | Waywallen implementation |
+O patch em patches/open-wallpaper-engine/0001-preserve-legacy-scene-controls.patch aplica-se exatamente a:
+
+~~~text
+waywallen/open-wallpaper-engine@07621bc70b497b362753063d4afe518139806cc4
+~~~
+
+Ele adiciona controles por wallpaper/cena e atualiza as propriedades iniciais e as mudanças durante a execução:
+
+| Recurso do plugin clássico | Implementação integrada |
 |---|---|
-| Keep Aspect Ratio | Per-scene **Display mode → Keep Aspect Ratio** (`fit`) from the compatibility patch |
-| Scale and Crop | Per-scene **Display mode → Scale and Crop** (`crop`) from the compatibility patch |
-| Scale to Fill | Per-scene **Display mode → Scale to Fill** (`stretch`) from the compatibility patch |
-| Playback speed 0.1×–16× | Per-scene Playback speed property; patch raises the OWE limit from 4× to 16× |
-| Per-wallpaper volume | Per-scene Volume property; scales the global renderer volume |
-| Per-wallpaper mute | Existing OWE **Enable audio** property |
-| Scene mouse input/parallax | Existing OWE **Mouse parallax** property plus Waywallen pointer forwarding |
-| Scene FPS | OWE renderer setting, 1–240 FPS |
-| Global wallpaper volume | Waywallen renderer audio settings |
-| Crop, rotation, position and flip at output | Waywallen target layout: Fit/Crop/Stretch/Center, horizontal/vertical location, rotation, and flips |
+| Keep Aspect Ratio | Display mode → Keep Aspect Ratio (fit) |
+| Scale and Crop | Display mode → Scale and Crop (crop) |
+| Scale to Fill | Display mode → Scale to Fill (stretch) |
+| Velocidade 0,1×–16× | Propriedade Playback speed com limite ampliado até 1600% |
+| Volume por wallpaper | Propriedade Volume (0–100%) aplicada em conjunto com o volume global |
+| Mute por wallpaper | Propriedade Enable audio já existente no OWE |
+| Entrada/parallax do mouse | Propriedade Mouse parallax e encaminhamento de ponteiro do Waywallen |
+| FPS da cena | Configuração do renderer OWE, 1–240 FPS |
+| Volume global | Configurações de áudio do Waywallen |
+| Crop, rotação, posição e flip no canvas | Layout de destino do Waywallen |
 
-**Important layout rule:** the patched OWE Scene mode changes the scene camera's own fill behavior. To use it as the single source of crop/fit/stretch behavior, set the Waywallen display/canvas output layout to **Stretch**. The standard Waywallen target layout remains available when the same framing should apply consistently to every wallpaper on that display.
+**Regra de layout:** o modo de cena OWE controla o preenchimento da própria cena. Para que fit/crop/stretch do wallpaper seja a única transformação, defina o layout de saída do Waywallen como Stretch. O layout de destino do Waywallen pode continuar sendo usado para enquadrar todos os wallpapers de uma tela de maneira uniforme.
 
-## Features that are similar but not identical
+## Diferenças conhecidas
 
-- **Pause policy:** Waywallen supports Any Window, Focused, Maximized, Fullscreen, session lock/inactive, Game Mode, and On Battery, with current-display/all-display scopes and a resume delay. The legacy battery percentage threshold is not present in Waywallen's current settings schema; only the on-battery condition is available.
-- **Randomization and playlists:** Waywallen has sequential, shuffle, and random playlists, interval rotation, smart playlists, and per-display playlist assignment. This is more flexible than the old randomizer, but the old “do not randomize while paused” toggle is not a one-to-one setting.
-- **Filters and sorting:** Waywallen provides smart filters, wallpaper type, tags, content rating, orientation/aspect-ratio filters, and sorting by name, size, or modification time. The old explicit favorites toggle and Workshop-ID sort are not currently equivalent native controls.
-- **Video backend:** Waywallen uses the separate video renderer with hardware-decoding choices (auto, VA-API, Vulkan, or none). The old QtMultimedia/MPV backend selector and MPV stats overlay are not carried over as identical options.
-- **Layout scope:** the compatibility patch makes the three legacy fill modes per Scene wallpaper. Waywallen's extra output controls (Center, placement, rotation, and flips) are saved per display/canvas, not per wallpaper, so their scope differs from a per-wallpaper rotation setting in the old plugin.
+- **Pausa por energia:** Waywallen oferece condição On Battery, mas não um limite configurável de porcentagem de bateria igual ao do plugin clássico.
+- **Playlists e aleatorização:** Waywallen oferece playlists sequenciais, shuffle, aleatórias, intervalos e filtros inteligentes. A opção antiga para não randomizar enquanto pausado não tem equivalente direto.
+- **Favoritos e ordenação:** há filtros por tipo, tags, classificação de conteúdo, orientação, proporção, nome, tamanho e data de modificação. O toggle de favoritos e a ordenação específica por Workshop ID não são equivalentes nativos.
+- **Vídeo:** Waywallen usa renderer de vídeo separado e opções de aceleração. O seletor antigo QtMultimedia/MPV e o overlay de estatísticas MPV não foram portados como controles idênticos.
+- **Escopo do layout:** os modos adicionais de posicionamento, rotação e flip do Waywallen são configurações de display/canvas, não propriedades individuais do wallpaper.
 
-## Apply the compatibility patch
+## Como o pacote integrado é montado
 
-1. Clone the source and check out the pinned revision:
+O instalador não manda o usuário clonar ou compilar esses projetos. O workflow:
 
-   ```sh
-   git clone https://github.com/waywallen/open-wallpaper-engine.git
-   cd open-wallpaper-engine
-   git checkout 07621bc70b497b362753063d4afe518139806cc4
-   ```
+1. Consulta o commit mais recente de Waywallen main.
+2. Consulta a última release publicada do waywallen-display e escolhe o artefato KDE para a arquitetura.
+3. Confere se a branch principal do OWE ainda está no commit suportado pelo patch.
+4. Compila o AppImage Waywallen a partir do código-fonte resolvido.
+5. Compila OWE, aplica o patch, e constrói o bridge contra o mesmo commit do Waywallen.
+6. Junta runtime, integração KDE, plugin OWE e manifest em um único arquivo por arquitetura.
+7. Calcula SHA-256 e publica a release integrated-nightly somente quando tudo passa.
 
-2. Apply the patch from this repository:
+O patch tem um alvo fixo intencional: se o upstream mudar e o patch não corresponder mais, a automação falha em vez de distribuir um binário parcialmente compatível.
 
-   ```sh
-   bash /path/to/wallpaper-engine-kde-plugin/scripts/apply-owe-compat.sh "$PWD"
-   ```
+## Validação
 
-3. Build the patched plugin from the pinned source using the upstream release helper (it installs the bridge, builds the plugin bundle, and writes the ZIP to `dist/`):
+O workflow verify-owe-patch.yml verifica sintaxe do helper, aplicação do patch, ausência de erros de whitespace e presença das novas propriedades. O workflow build-integrated-bundle.yml adiciona os testes de compilação e empacotamento para x86_64 e aarch64.
 
-   ```sh
-   ./scripts/build_waywallen_plugin.sh
-   ```
-
-   The script requires the toolchain listed in the pinned [BUILD.md](https://github.com/waywallen/open-wallpaper-engine/blob/07621bc70b497b362753063d4afe518139806cc4/BUILD.md), including Conda, Clang 22, and lito. It fetches the Waywallen bridge from its upstream `main` by default; override `WAYWALLEN_REF` only when intentionally testing a different bridge revision.
-
-4. In Waywallen, open **Plugins**, install the generated `dist/open-wallpaper-engine-*-linux-x86_64.zip`, and restart the renderer/session if Waywallen asks. Do not install the stock v0.4.2 ZIP over this build: that would replace the patched renderer with the upstream one.
-
-The patch script refuses other revisions and dirty working trees. It checks that the patch applies before changing any source files. The upstream build helper then packages the patched renderer; it does not modify the installed Waywallen daemon or the KDE display package.
-
-## Validation status
-
-The patch is pinned to an inspected source revision and has not yet been compiled or run against Steam Workshop wallpapers. Treat it as an unverified compatibility patch until the upstream build and runtime tests pass. In particular, test live changes to display mode, speed, volume, and audio enable/disable while a scene wallpaper is active.
+Não se deve marcar suporte de runtime como validado apenas porque o patch aplica ou compila. As cenas Steam Workshop ainda precisam ser testadas em uma sessão Plasma real, incluindo alteração de fit/crop/stretch, velocidade, volume e áudio enquanto o wallpaper está em execução.
