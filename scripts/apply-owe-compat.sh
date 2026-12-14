@@ -47,11 +47,26 @@ import sys
 
 path = pathlib.Path(sys.argv[1])
 source = path.read_text(encoding="utf-8")
+
+# Lito inspects ClangConfig.cmake while resolving its C++ module toolchain.
+# clang/clangxx provide the compiler binaries; clangdev provides that CMake SDK.
+dollar = chr(36)
+old_packages = (
+    '    "sysroot_' + dollar + '{CONDA_TARGET}=2.28"\n'
+    '    "mesa-libgbm-devel-conda-' + dollar + '{CONDA_GBM_ARCH}=23.1.4"\n'
+    ')'
+)
+new_packages = old_packages[:-1] + '    "clangdev=22"\n)'
+if new_packages not in source:
+    if old_packages not in source:
+        raise SystemExit("The OWE Conda target package list changed; review before building.")
+    source = source.replace(old_packages, new_packages, 1)
+
 anchors = (
     r'    --config "tools.pkg-config.search-path=[\"$CONDA_PREFIX/lib/pkgconfig\"]"',
     r'    --config "tools.pkg-config.search-path=[\"$BRIDGE_INSTALL_DIR/lib/pkgconfig\",\"$CONDA_PREFIX/lib/pkgconfig\"]"',
 )
-pkg_executable = '    --config "tools.pkg-config.executable=\\"/usr/bin/pkg-config\\"" ' + chr(92)
+pkg_executable = '    --config "tools.pkg-config.executable=\\\"/usr/bin/pkg-config\\\"" ' + chr(92)
 
 if "tools.pkg-config.executable=" in source:
     raise SystemExit("pkg-config executable is already configured; refusing to patch twice.")
@@ -65,6 +80,12 @@ path.write_text(source, encoding="utf-8")
 PY
 
 bash -n "$repo_dir/scripts/build_waywallen_plugin.sh"
+grep -Fq 'clangdev=22' "$repo_dir/scripts/build_waywallen_plugin.sh" \
+    || {
+        printf 'Could not add clangdev to the OWE Conda toolchain.\n' >&2
+        exit 1
+    }
+
 grep -Fq 'tools.pkg-config.executable=' "$repo_dir/scripts/build_waywallen_plugin.sh" \
     || {
         printf 'Could not configure the system pkg-config executable.\n' >&2
