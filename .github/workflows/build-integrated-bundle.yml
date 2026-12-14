@@ -638,7 +638,7 @@ jobs:
           with zipfile.ZipFile(release / names["open_wallpaper_engine"]) as archive:
               manifest_name = next(
                   (name for name in archive.namelist()
-                   if pathlib.PurePosixPath(name).name == "plugin.toml"),
+                   if name == "plugin.toml"),
                   None,
               )
               if manifest_name is None:
@@ -648,6 +648,12 @@ jobs:
           plugin = owe_manifest.get("plugin", {})
           if plugin.get("id") != "org.waywallen.open-wallpaper-engine":
               raise SystemExit("Unexpected Open Wallpaper Engine plugin ID")
+
+          video_manifest_path = "bundled-plugins/org.waywallen.video/plugin.toml"
+          with zipfile.ZipFile(release / names["open_wallpaper_engine"]) as archive:
+              video_manifest = tomllib.loads(archive.read(video_manifest_path).decode("utf-8"))
+          if video_manifest.get("plugin", {}).get("id") != "org.waywallen.video":
+              raise SystemExit("Unexpected bundled Waywallen video plugin ID")
 
           components = {}
           for key, artifact in names.items():
