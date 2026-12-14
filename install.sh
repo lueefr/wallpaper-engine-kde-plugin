@@ -447,6 +447,10 @@ else
     warn "Restart your Plasma session to load the updated package."
 fi
 
+if command -v pgrep >/dev/null 2>&1 && pgrep -x systemsettings >/dev/null 2>&1; then
+    warn "System Settings is already running. Close all System Settings windows and reopen it to load the updated QML module."
+fi
+
 printf '\n\033[1;32mIntegrated installation completed.\033[0m\n'
 printf 'Three separate packages were downloaded, verified, and installed automatically.\n'
 printf 'Waywallen is running only as a background service: --no-ui --no-tray.\n'

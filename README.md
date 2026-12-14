@@ -36,7 +36,7 @@ Waywallen runs as a user systemd service with the following command-line options
 waywallen --no-ui --no-tray --ws-port=49273
 ~~~
 
-The Plasma package reuses the existing provider ID, `com.github.catsout.wallpaperEngineKde`, so installation updates the existing provider instead of adding a duplicate. The installer does not create a Waywallen application launcher or register a graphical startup application. To use the plugin, open **System Settings → Wallpaper** and select **Wallpaper Engine for KDE**. Restart the Plasma session if the page does not appear immediately after installation.
+The Plasma package reuses the existing provider ID, `com.github.catsout.wallpaperEngineKde`, so installation updates the existing provider instead of adding a duplicate. The installer does not create a Waywallen application launcher or register a graphical startup application. To use the plugin, close and reopen **System Settings** if it was already running during installation, then open **System Settings → Wallpaper** and select **Wallpaper Engine for KDE**. Restart the Plasma session if the provider still does not appear.
 
 ## KDE Plasma interface
 
