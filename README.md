@@ -22,7 +22,7 @@ curl -fL https://raw.githubusercontent.com/lueefr/wallpaper-engine-kde-plugin/ma
 
 O usuário executa somente esse instalador. Ele detecta a arquitetura (\`x86_64\` ou \`aarch64\`), consulta a release integrada, lê o manifesto e baixa automaticamente **três pacotes separados**:
 
-1. **Waywallen runtime** — AppImage do daemon/renderer, compilado do commit mais recente do projeto.
+1. **Waywallen runtime** — pacote nativo extraível com o daemon Rust e os backends de display, sem AppImage e sem interface própria.
 2. **Wallpaper Engine for KDE** — pacote Plasma construído do waywallen-display, com o painel de controle deste fork embutido.
 3. **Open Wallpaper Engine** — plugin de cenas/Web já compilado e com os controles de compatibilidade deste fork.
 
@@ -81,13 +81,13 @@ O cliente QML de exibição e a página de configuração ainda são carregados 
 
 A distribuição integrada resolve e registra os commits usados em cada release:
 
-- Waywallen: commit mais recente de \`main\`, compilado em AppImage.
+- Waywallen: commit mais recente de `main`, compilado diretamente com Cargo; somente o daemon headless e os backends de display são incluídos.
 - waywallen-display: última release publicada, reconstruída com o controlador e a página Plasma deste fork.
 - Open Wallpaper Engine: commit explicitamente suportado pelo patch de compatibilidade; se o upstream mudar, o build para até que o patch seja revisto.
 
-Há uma correção temporária para Waywallen 0.7.0: o manifesto upstream solicita \`liimage 0.1.0\` com o recurso \`libjxl\`, que ainda não é declarado por essa versão publicada. O build remove apenas essa solicitação opcional. JPEG, PNG e WebP permanecem disponíveis; suporte da UI a JPEG XL fica pendente até a dependência upstream compatível existir.
+O runtime Waywallen é compilado diretamente do crate Rust de upstream. A distribuição não compila `waywallen-ui`, Vui/Material3 ou os plugins genéricos de imagem/vídeo; a experiência Wallpaper Engine utiliza o plugin OWE separado.
 
-Os ambientes Conda do Waywallen e do OWE incluem `clangdev=22` para fornecer `ClangConfig.cmake`, além de `libcxxabi=20.1.8` e `libunwind=1.8.3` para os requisitos de exceção de `rstd-nostd`; o Waywallen também inclui `libjpeg-turbo=3.2.1` para fornecer `libjpeg.pc`. Ambos usam `/usr/bin/pkg-config` do runner com os metadados Conda e do bridge no caminho de busca, mantendo o compilador Clang 22 isolado.
+Somente o Open Wallpaper Engine usa o ambiente Conda com `clangdev=22`, `libcxxabi=20.1.8` e `libunwind=1.8.3` para sua cadeia C++.
 
 O workflow [build-integrated-bundle.yml](.github/workflows/build-integrated-bundle.yml) compila os três pacotes para x86_64 e aarch64, integra o painel Plasma, cria um manifesto SHA-256 e só publica a release \`integrated-nightly\` quando todas as etapas passam.
 

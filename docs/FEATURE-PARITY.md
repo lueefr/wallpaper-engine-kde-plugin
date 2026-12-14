@@ -53,9 +53,9 @@ O workflow consulta o commit mais recente do Waywallen \`main\`, obtém a últim
 
 O instalador faz download de cada artefato individualmente, valida o manifesto/hashes, instala os pacotes e configura o Waywallen como serviço systemd de usuário, com \`--no-ui --no-tray\`.
 
-## Correção temporária do upstream
+## Runtime nativo headless
 
-Waywallen 0.7.0 pede \`liimage 0.1.0\` com \`features = ["libjxl"]\`, mas o pacote disponível não declara esse recurso. \`scripts/apply-waywallen-build-compat.sh\` verifica que a linha ainda é exatamente a esperada e aplica o patch que remove essa solicitação opcional. Se a linha mudar, o build para em vez de modificar o upstream às cegas. JPEG, PNG e WebP ficam disponíveis; JPEG XL permanece pendente.
+Esta distribuição compila apenas o daemon Rust headless e os backends de display do Waywallen. A interface Vui/Material3 e os plugins genéricos de imagem/vídeo do aplicativo original não são compilados nem instalados; a experiência Wallpaper Engine usa o plugin Open Wallpaper Engine separado, que contém o renderer e os recursos de Workshop desta integração.
 
 ## Validação
 

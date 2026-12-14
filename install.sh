@@ -33,7 +33,7 @@ case "$(uname -m)" in
     *) fail "Arquitetura não suportada: $(uname -m). Disponível: x86_64 e aarch64." ;;
 esac
 
-for command_name in curl python3 sha256sum kpackagetool6 plasmashell systemctl; do
+for command_name in curl python3 sha256sum tar kpackagetool6 plasmashell systemctl; do
     command -v "$command_name" >/dev/null 2>&1 \
         || fail "Dependência ausente: $command_name"
 done
@@ -243,17 +243,46 @@ for component in waywallen waywallen_display open_wallpaper_engine; do
         || fail "O pacote $component não foi baixado."
 done
 
-info "Extraindo o runtime Waywallen em segundo plano"
-chmod +x "${PACKAGES[waywallen]}"
-(
-    cd "$TEMP_DIR"
-    "${PACKAGES[waywallen]}" --appimage-extract >/dev/null
-)
+info "Extraindo o runtime Waywallen nativo em segundo plano"
+python3 - "${PACKAGES[waywallen]}" <<'PY'
+import pathlib
+import sys
+import tarfile
 
-EXTRACTED_APP_DIR="$TEMP_DIR/squashfs-root"
-[[ -x "$EXTRACTED_APP_DIR/AppRun" ]] || fail "O AppImage não contém AppRun."
-[[ -x "$EXTRACTED_APP_DIR/usr/bin/waywallen" ]] \
-    || fail "O AppImage não contém o daemon Waywallen."
+archive_path = pathlib.Path(sys.argv[1])
+required = {
+    "waywallen.AppDir/AppRun",
+    "waywallen.AppDir/usr/bin/waywallen",
+    "waywallen.AppDir/usr/bin/waywallen-layer-shell",
+    "waywallen.AppDir/usr/bin/waywallen-x11",
+}
+with tarfile.open(archive_path, "r:gz") as archive:
+    names = set()
+    for member in archive.getmembers():
+        path = pathlib.PurePosixPath(member.name)
+        if path.is_absolute() or ".." in path.parts:
+            raise SystemExit(f"Caminho inseguro no runtime: {member.name!r}")
+        if not path.parts or path.parts[0] != "waywallen.AppDir":
+            raise SystemExit(f"Entrada fora do diretório do runtime: {member.name!r}")
+        if member.issym() or member.islnk():
+            raise SystemExit(f"Links não são permitidos no runtime: {member.name!r}")
+        if not (member.isdir() or member.isfile()):
+            raise SystemExit(f"Tipo de arquivo não permitido no runtime: {member.name!r}")
+        normalized = member.name.rstrip("/")
+        if normalized in names:
+            raise SystemExit(f"Entrada duplicada no runtime: {member.name!r}")
+        names.add(normalized)
+    missing = sorted(required - names)
+    if missing:
+        raise SystemExit("Runtime incompleto: " + ", ".join(missing))
+PY
+
+tar -xzf "${PACKAGES[waywallen]}" -C "$TEMP_DIR"
+EXTRACTED_APP_DIR="$TEMP_DIR/waywallen.AppDir"
+[[ -x "$EXTRACTED_APP_DIR/AppRun" ]] || fail "O pacote nativo não contém AppRun executável."
+[[ -x "$EXTRACTED_APP_DIR/usr/bin/waywallen" ]] || fail "O pacote nativo não contém o daemon Waywallen."
+[[ -x "$EXTRACTED_APP_DIR/usr/bin/waywallen-layer-shell" ]] || fail "O pacote nativo não contém waywallen-layer-shell."
+[[ -x "$EXTRACTED_APP_DIR/usr/bin/waywallen-x11" ]] || fail "O pacote nativo não contém waywallen-x11."
 
 # Esta distribuição usa somente o daemon. Não há binário gráfico,
 # atalho de aplicativo, autostart de desktop ou ícone de tray.

@@ -69,8 +69,8 @@ case "$url" in
     */integrated-waywallen-manifest-x86_64.json)
         source="$TEST_FIXTURE_ROOT/integrated-waywallen-manifest-x86_64.json"
         ;;
-    */waywallen-test-x86_64.AppImage)
-        source="$TEST_FIXTURE_ROOT/waywallen-test-x86_64.AppImage"
+    */waywallen-runtime-test-x86_64.tar.gz)
+        source="$TEST_FIXTURE_ROOT/waywallen-runtime-test-x86_64.tar.gz"
         ;;
     */open-wallpaper-engine-test.zip)
         source="$TEST_FIXTURE_ROOT/open-wallpaper-engine-test.zip"
@@ -144,27 +144,22 @@ import zipfile
 root = pathlib.Path(os.environ["TEST_FIXTURE_ROOT"])
 root.mkdir(parents=True, exist_ok=True)
 
-appimage = root / "waywallen-test-x86_64.AppImage"
-appimage.write_text(
-    """#!/usr/bin/env bash
-set -Eeuo pipefail
-[[ "$1" == "--appimage-extract" ]] || exit 2
-mkdir -p squashfs-root/usr/bin \
-    squashfs-root/usr/share/applications \
-    squashfs-root/usr/share/icons/hicolor/scalable/apps
-printf '#!/usr/bin/env bash\\nexit 0\\n' > squashfs-root/AppRun
-printf '#!/usr/bin/env bash\\nexit 0\\n' > squashfs-root/usr/bin/waywallen
-printf '#!/usr/bin/env bash\\nexit 0\\n' > squashfs-root/usr/bin/waywallen-ui
-printf '[Desktop Entry]\\nName=Waywallen\\n' \
-    > squashfs-root/usr/share/applications/org.waywallen.waywallen.desktop
-printf '<svg/>\\n' \
-    > squashfs-root/usr/share/icons/hicolor/scalable/apps/org.waywallen.waywallen.svg
-chmod +x squashfs-root/AppRun squashfs-root/usr/bin/waywallen \
-    squashfs-root/usr/bin/waywallen-ui
-""",
-    encoding="utf-8",
-)
-appimage.chmod(0o755)
+import io
+import tarfile
+
+runtime = root / "waywallen-runtime-test-x86_64.tar.gz"
+runtime_files = {
+    "waywallen.AppDir/AppRun": b"#!/usr/bin/env bash\nexec \"$(dirname \"$0\")/usr/bin/waywallen\" \"$@\"\n",
+    "waywallen.AppDir/usr/bin/waywallen": b"#!/usr/bin/env bash\nexit 0\n",
+    "waywallen.AppDir/usr/bin/waywallen-layer-shell": b"#!/usr/bin/env bash\nexit 0\n",
+    "waywallen.AppDir/usr/bin/waywallen-x11": b"#!/usr/bin/env bash\nexit 0\n",
+}
+with tarfile.open(runtime, "w:gz") as archive:
+    for name, content in runtime_files.items():
+        info = tarfile.TarInfo(name)
+        info.size = len(content)
+        info.mode = 0o755
+        archive.addfile(info, io.BytesIO(content))
 
 owe = root / "open-wallpaper-engine-test.zip"
 with zipfile.ZipFile(owe, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -228,7 +223,7 @@ grep -Fq -- '--no-ui --no-tray --ws-port=49273' "$service_file"
 grep -Fq 'kpackagetool6 --type Plasma/Wallpaper --install' "$TEST_COMMAND_LOG"
 grep -Fq 'systemctl --user enable --now wallpaper-engine-kde.service' "$TEST_COMMAND_LOG"
 grep -Fq '/integrated-waywallen-manifest-x86_64.json' "$TEST_CURL_LOG"
-grep -Fq '/waywallen-test-x86_64.AppImage' "$TEST_CURL_LOG"
+grep -Fq '/waywallen-runtime-test-x86_64.tar.gz' "$TEST_CURL_LOG"
 grep -Fq '/open-wallpaper-engine-test.zip' "$TEST_CURL_LOG"
 grep -Fq '/wallpaper-engine-kde-test.zip' "$TEST_CURL_LOG"
 ! grep -Fq 'waywallen-ui' "$service_file"
