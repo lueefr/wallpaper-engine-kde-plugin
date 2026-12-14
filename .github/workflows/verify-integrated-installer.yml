@@ -9,6 +9,7 @@ on:
       - "install.sh"
       - "scripts/**"
       - "integrations/waywallen-display/**"
+      - "tests/**"
       - ".github/workflows/verify-integrated-installer.yml"
   pull_request:
     paths:
@@ -33,6 +34,11 @@ jobs:
           bash -n scripts/apply-waywallen-build-compat.sh
           bash -n scripts/apply-waywallen-display-integration.sh
           bash -n scripts/apply-owe-compat.sh
+
+      - name: Run isolated installer end-to-end tests
+        run: |
+          bash -n tests/installer-e2e.sh
+          bash tests/installer-e2e.sh
 
       - name: Compile Python blocks embedded in installer
         run: |
