@@ -67,7 +67,7 @@ jobs:
           source = pathlib.Path(".github/workflows/build-integrated-bundle.yml").read_text(encoding="utf-8")
           jobs = {
               "build-waywallen": ("waywallen-cache", "waywallen-cache-key", "waywallen-native-build-v2-", "cache-output/waywallen"),
-              "build-owe": ("owe-cache", "owe-cache-key", "owe-plugin-build-v2-", "open-wallpaper-engine/dist"),
+              "build-owe": ("owe-cache", "owe-cache-key", "owe-plugin-build-v3-", "open-wallpaper-engine/dist"),
               "build-display": ("display-cache", "display-cache-key", "waywallen-kde-build-v2-", "waywallen-display/build"),
           }
           starts = sorted((source.index(f"  {name}:"), name) for name in jobs)
