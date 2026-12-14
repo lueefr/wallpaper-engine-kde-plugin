@@ -53,8 +53,10 @@ WaywallenControl::WaywallenControl(QObject* parent)
     connect(&m_socket, &QWebSocket::disconnected, this, &WaywallenControl::onDisconnected);
     connect(&m_socket, &QWebSocket::binaryMessageReceived,
             this, &WaywallenControl::onBinaryMessage);
-    connect(&m_socket, &QWebSocket::errorOccurred,
-            this, &WaywallenControl::onSocketError);
+    connect(&m_socket,
+            QOverload<QAbstractSocket::SocketError>::of(&QWebSocket::error),
+            this,
+            &WaywallenControl::onSocketError);
 }
 
 bool WaywallenControl::readVarint(const uchar*& cursor, const uchar* end, quint64& value) {
@@ -220,6 +222,7 @@ void WaywallenControl::updateBusy() {
 }
 
 void WaywallenControl::connectToDaemon() {
+    m_started = true;
     if (m_connected || m_socket.state() == QAbstractSocket::ConnectingState ||
         m_socket.state() == QAbstractSocket::ConnectedState) {
         return;
@@ -360,9 +363,12 @@ void WaywallenControl::setWallpaperProperty(
     appendString(body, 1, wallpaperId);
     appendString(body, 2, key);
     QString wireValue;
-    if (value.metaType().id() == QMetaType::Bool)
+    const int valueType = value.metaType().id();
+    if (valueType == QMetaType::Bool)
         wireValue = value.toBool() ? QStringLiteral("true") : QStringLiteral("false");
-    else if (value.canConvert<double>())
+    else if (valueType == QMetaType::Double || valueType == QMetaType::Float ||
+             valueType == QMetaType::Int || valueType == QMetaType::UInt ||
+             valueType == QMetaType::LongLong || valueType == QMetaType::ULongLong)
         wireValue = QString::number(value.toDouble(), 'g', 15);
     else
         wireValue = value.toString();
@@ -622,6 +628,7 @@ void WaywallenControl::handleWallpaperGet(const QByteArray& payload) {
         property.insert(QStringLiteral("step"), definition.value(QStringLiteral("step")).toVariant());
         property.insert(QStringLiteral("suffix"), definition.value(QStringLiteral("suffix")).toString());
         property.insert(QStringLiteral("choices"), definition.value(QStringLiteral("choices")).toVariant());
+        property.insert(QStringLiteral("options"), definition.value(QStringLiteral("options")).toVariant());
         property.insert(QStringLiteral("order"), definition.value(QStringLiteral("order")).toInt());
         properties.push_back(property);
     }

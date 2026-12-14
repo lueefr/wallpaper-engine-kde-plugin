@@ -22,7 +22,7 @@ fail() {
 }
 
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
-    fail "Execute como seu usuário normal, sem sudo. O runtime e o plugin são instalados por usuário."
+    fail "Execute como seu usuário normal, sem sudo. A instalação é local."
 fi
 
 [[ -n "${HOME:-}" && -d "$HOME" ]] || fail "HOME não está definido ou não existe."
@@ -33,16 +33,15 @@ case "$(uname -m)" in
     *) fail "Arquitetura não suportada: $(uname -m). Disponível: x86_64 e aarch64." ;;
 esac
 
-for command_name in curl python3 tar sha256sum kpackagetool6 plasmashell systemctl; do
+for command_name in curl python3 sha256sum kpackagetool6 plasmashell systemctl; do
     command -v "$command_name" >/dev/null 2>&1 \
         || fail "Dependência ausente: $command_name"
 done
 
-python3 - <<'PY' || exit 1
+python3 - <<'PY'
 import sys
 if sys.version_info < (3, 11):
-    print("É necessário Python 3.11 ou superior.", file=sys.stderr)
-    raise SystemExit(1)
+    raise SystemExit("É necessário Python 3.11 ou superior.")
 PY
 
 PLASMA_VERSION="$(plasmashell --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1 || true)"
@@ -51,19 +50,29 @@ PLASMA_VERSION="$(plasmashell --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+(\
     || fail "Este pacote requer KDE Plasma 6; versão detectada: $PLASMA_VERSION."
 
 if [[ -z "${XDG_RUNTIME_DIR:-}" || ! -S "${XDG_RUNTIME_DIR}/bus" ]]; then
-    fail "A sessão D-Bus do usuário não está disponível. Execute este instalador dentro da sessão KDE."
+    fail "A sessão D-Bus do usuário não está disponível. Execute dentro da sessão KDE."
 fi
 
 find_qt_websockets() {
-    local found
-    found="$(find /usr/lib /usr/lib64 /lib /lib64 \
-        -name 'libQt6WebSockets.so.6' -print -quit 2>/dev/null || true)"
-    [[ -n "$found" ]]
+    local lib_dir
+    local matches
+    shopt -s nullglob
+    for lib_dir in /usr/lib /usr/lib64 /lib /lib64 /usr/local/lib; do
+        [[ -d "$lib_dir" ]] || continue
+        matches=("$lib_dir"/libQt6WebSockets.so.6*)
+        if (("${#matches[@]}")); then
+            shopt -u nullglob
+            return 0
+        fi
+    done
+    shopt -u nullglob
+    return 1
 }
 
 install_qt_websockets() {
     find_qt_websockets && return 0
-    info "Instalando a dependência Qt WebSockets do painel Plasma"
+    info "Instalando a dependência Qt 6 WebSockets do painel Plasma"
+
     if command -v yay >/dev/null 2>&1; then
         yay -S --needed --noconfirm qt6-websockets \
             || fail "Não foi possível instalar qt6-websockets."
@@ -82,9 +91,10 @@ install_qt_websockets() {
         command -v sudo >/dev/null 2>&1 || fail "sudo é necessário para instalar libQt6WebSockets6."
         sudo zypper --non-interactive install libQt6WebSockets6
     else
-        fail "Qt 6 WebSockets não está instalado e não reconheci um gerenciador de pacotes suportado."
+        fail "Qt 6 WebSockets não está instalado e nenhum gerenciador compatível foi reconhecido."
     fi
-    find_qt_websockets || fail "A instalação terminou, mas libQt6WebSockets.so.6 não foi encontrado."
+
+    find_qt_websockets || fail "libQt6WebSockets.so.6 não foi encontrado após a instalação."
 }
 
 install_qt_websockets
@@ -96,18 +106,13 @@ APP_DIR="$RUNTIME_ROOT/waywallen.AppDir"
 PLUGIN_ROOT="$DATA_HOME/waywallen/plugins"
 SERVICE_DIR="$CONFIG_HOME/systemd/user"
 SERVICE_FILE="$SERVICE_DIR/wallpaper-engine-kde.service"
-PACKAGE_ID="$KDE_PACKAGE_ID"
 
 [[ "$DATA_HOME" = /* && "$CONFIG_HOME" = /* ]] \
     || fail "XDG_DATA_HOME e XDG_CONFIG_HOME precisam ser caminhos absolutos."
 
 TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/wallpaper-engine-kde.XXXXXXXX")"
-STAGE_DIR=""
 cleanup() {
     rm -rf "$TEMP_DIR"
-    if [[ -n "$STAGE_DIR" && -d "$STAGE_DIR" ]]; then
-        rm -rf "$STAGE_DIR"
-    fi
 }
 trap cleanup EXIT INT TERM
 
@@ -130,11 +135,15 @@ import sys
 release_path, manifest_name = sys.argv[1:]
 with open(release_path, encoding="utf-8") as file:
     release = json.load(file)
-asset = next((item for item in release.get("assets", []) if item.get("name") == manifest_name), None)
+
+asset = next(
+    (item for item in release.get("assets", []) if item.get("name") == manifest_name),
+    None,
+)
 if asset is None:
     raise SystemExit(
-        f"A release não contém {manifest_name}. "
-        "A primeira compilação integrada pode ainda não ter sido publicada."
+        f"A release ainda não contém {manifest_name}. "
+        "A primeira compilação integrada precisa terminar antes da instalação."
     )
 print(asset["browser_download_url"])
 PY
@@ -145,8 +154,9 @@ MANIFEST_PATH="$TEMP_DIR/$MANIFEST_NAME"
 curl --fail --location --retry 4 --retry-all-errors \
     --connect-timeout 20 "$MANIFEST_URL" --output "$MANIFEST_PATH"
 
-python3 - "$MANIFEST_PATH" "$ARCH" > "$TEMP_DIR/components.list" <<'PY'
+python3 - "$MANIFEST_PATH" "$ARCH" > "$TEMP_DIR/components.list" <<'PY' || fail "O manifesto de downloads está inválido."
 import json
+import pathlib
 import re
 import sys
 
@@ -165,32 +175,36 @@ for key in ("waywallen", "waywallen_display", "open_wallpaper_engine"):
     component = manifest.get("components", {}).get(key)
     if not isinstance(component, dict):
         raise SystemExit(f"Componente ausente no manifesto: {key}")
-    asset = component.get("artifact", "")
+
+    artifact = component.get("artifact", "")
     digest = component.get("sha256", "")
-    if not re.fullmatch(r"[A-Za-z0-9._+-]+", asset):
-        raise SystemExit(f"Nome de artefato inseguro: {asset!r}")
+    if pathlib.PurePosixPath(artifact).name != artifact or not re.fullmatch(
+        r"[A-Za-z0-9._+-]+", artifact
+    ):
+        raise SystemExit(f"Nome de artefato inválido: {artifact!r}")
     if not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
         raise SystemExit(f"SHA-256 inválido para {key}")
-    print(f"{key}\t{asset}\t{digest}")
+
+    print(f"{key}\t{artifact}\t{digest}")
     print(
-        f"  {component.get('version', 'versão desconhecida')} "
+        f"  {key}: {component.get('version', 'versão desconhecida')} "
         f"({component.get('commit', 'sem commit')})",
         file=sys.stderr,
     )
 PY
 
-declare -A PACKAGES
-while IFS=$'\t' read -r component asset digest; do
-    [[ -n "$component" && -n "$asset" && -n "$digest" ]] || continue
-    destination="$TEMP_DIR/$asset"
-    info "Baixando $component: $asset"
+declare -A PACKAGES=()
+while IFS=$'\t' read -r component artifact digest; do
+    [[ -n "$component" && -n "$artifact" && -n "$digest" ]] || continue
+
+    destination="$TEMP_DIR/$artifact"
+    info "Baixando $component separadamente: $artifact"
     curl --fail --location --retry 4 --retry-all-errors \
-        --connect-timeout 20 "$BASE_URL/$asset" --output "$destination"
-    if [[ "$component" == "waywallen" ]]; then
-        chmod +x "$destination"
-    fi
+        --connect-timeout 20 "$BASE_URL/$artifact" --output "$destination"
+
     printf '%s  %s\n' "$digest" "$destination" | sha256sum --check --status \
-        || fail "A validação SHA-256 falhou para $asset."
+        || fail "A validação SHA-256 falhou para $artifact."
+
     PACKAGES["$component"]="$destination"
 done < "$TEMP_DIR/components.list"
 
@@ -199,37 +213,38 @@ for component in waywallen waywallen_display open_wallpaper_engine; do
         || fail "O pacote $component não foi baixado."
 done
 
-info "Preparando o runtime Waywallen sem interface gráfica"
-mkdir -p "$RUNTIME_ROOT"
-STAGE_DIR="$RUNTIME_ROOT/.install-stage-$$"
-mkdir -p "$STAGE_DIR"
+info "Extraindo o runtime Waywallen em segundo plano"
+chmod +x "${PACKAGES[waywallen]}"
 (
-    cd "$STAGE_DIR"
+    cd "$TEMP_DIR"
     "${PACKAGES[waywallen]}" --appimage-extract >/dev/null
 )
 
+EXTRACTED_APP_DIR="$TEMP_DIR/squashfs-root"
+[[ -x "$EXTRACTED_APP_DIR/AppRun" ]] || fail "O AppImage não contém AppRun."
+[[ -x "$EXTRACTED_APP_DIR/usr/bin/waywallen" ]] \
+    || fail "O AppImage não contém o daemon Waywallen."
+
+# Esta distribuição usa somente o daemon. Não há binário gráfico,
+# atalho de aplicativo, autostart de desktop ou ícone de tray.
+rm -f "$EXTRACTED_APP_DIR/usr/bin/waywallen-ui"
+rm -f "$EXTRACTED_APP_DIR/usr/share/applications/org.waywallen.waywallen.desktop"
+find "$EXTRACTED_APP_DIR/usr/share/applications" -maxdepth 1 \
+    -type f -iname '*waywallen*.desktop' -delete 2>/dev/null || true
+find "$EXTRACTED_APP_DIR/usr/share/icons" -type f \
+    -iname '*waywallen*' -delete 2>/dev/null || true
+
+mkdir -p "$RUNTIME_ROOT"
 NEW_APP_DIR="$RUNTIME_ROOT/.waywallen.AppDir.new-$$"
 BACKUP_APP_DIR="$RUNTIME_ROOT/.waywallen.AppDir.backup-$$"
 rm -rf "$NEW_APP_DIR" "$BACKUP_APP_DIR"
-[[ -x "$STAGE_DIR/squashfs-root/AppRun" ]] \
-    || fail "O pacote Waywallen não contém AppRun."
-[[ -x "$STAGE_DIR/squashfs-root/usr/bin/waywallen" ]] \
-    || fail "O pacote Waywallen não contém o daemon."
-
-# The distribution uses Waywallen only as a background rendering service.
-# Remove its separate desktop UI and menu integration from the installed tree.
-rm -f "$STAGE_DIR/squashfs-root/usr/bin/waywallen-ui"
-rm -f "$STAGE_DIR/squashfs-root/usr/share/applications/org.waywallen.waywallen.desktop"
-find "$STAGE_DIR/squashfs-root/usr/share/applications" -maxdepth 1 \
-    -type f -iname '*waywallen*.desktop' -delete 2>/dev/null || true
-rm -f "$STAGE_DIR/squashfs-root/usr/share/icons/hicolor/scalable/apps/org.waywallen.waywallen.svg"
-chmod +x "$STAGE_DIR/squashfs-root/AppRun"
-mv "$STAGE_DIR/squashfs-root" "$NEW_APP_DIR"
+mv "$EXTRACTED_APP_DIR" "$NEW_APP_DIR"
 
 systemctl --user stop wallpaper-engine-kde.service 2>/dev/null || true
 if [[ -e "$APP_DIR" ]]; then
     mv "$APP_DIR" "$BACKUP_APP_DIR"
 fi
+
 if ! mv "$NEW_APP_DIR" "$APP_DIR"; then
     if [[ -e "$BACKUP_APP_DIR" ]]; then
         mv "$BACKUP_APP_DIR" "$APP_DIR"
@@ -238,9 +253,9 @@ if ! mv "$NEW_APP_DIR" "$APP_DIR"; then
 fi
 rm -rf "$BACKUP_APP_DIR"
 
-info "Instalando o Open Wallpaper Engine dentro do Waywallen"
+info "Instalando o Open Wallpaper Engine automaticamente"
 mkdir -p "$PLUGIN_ROOT"
-python3 - "${PACKAGES[open_wallpaper_engine]}" "$PLUGIN_ROOT" "$OWE_PLUGIN_ID" <<'PY'
+python3 - "${PACKAGES[open_wallpaper_engine]}" "$PLUGIN_ROOT" "$OWE_PLUGIN_ID" <<'PY' || fail "Não foi possível instalar o plugin Open Wallpaper Engine."
 import os
 import pathlib
 import re
@@ -256,16 +271,16 @@ root = pathlib.Path(root_text)
 root.mkdir(parents=True, exist_ok=True)
 
 with zipfile.ZipFile(archive_path) as archive:
-    manifest_info = next(
+    manifest_name = next(
         (
-            item for item in archive.infolist()
-            if pathlib.PurePosixPath(item.filename).name == "plugin.toml"
+            name for name in archive.namelist()
+            if pathlib.PurePosixPath(name).name == "plugin.toml"
         ),
         None,
     )
-    if manifest_info is None:
+    if manifest_name is None:
         raise SystemExit("O pacote OWE não contém plugin.toml.")
-    manifest = tomllib.loads(archive.read(manifest_info).decode("utf-8"))
+    manifest = tomllib.loads(archive.read(manifest_name).decode("utf-8"))
 
 plugin_id = manifest.get("plugin", {}).get("id", "")
 if plugin_id != expected_id:
@@ -280,8 +295,7 @@ target = root / plugin_id
 try:
     with zipfile.ZipFile(archive_path) as archive:
         for entry in archive.infolist():
-            raw = entry.filename.replace("\\", "/")
-            relative = pathlib.PurePosixPath(raw)
+            relative = pathlib.PurePosixPath(entry.filename.replace("\\", "/"))
             parts = tuple(part for part in relative.parts if part not in ("", ".", "./"))
             if not parts:
                 continue
@@ -300,6 +314,7 @@ try:
             destination.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(entry) as source, destination.open("wb") as output:
                 shutil.copyfileobj(source, output)
+
             permissions = mode & 0o777
             if permissions:
                 destination.chmod(permissions)
@@ -329,16 +344,21 @@ finally:
         shutil.rmtree(backup, ignore_errors=True)
 PY
 
-info "Instalando o painel integrado nas configurações do Plasma"
-if kpackagetool6 --type Plasma/Wallpaper --list 2>/dev/null | grep -Fq "$PACKAGE_ID"; then
-    kpackagetool6 --type Plasma/Wallpaper --upgrade "${PACKAGES[waywallen_display]}"
+info "Instalando o pacote de wallpaper integrado do KDE Plasma"
+if kpackagetool6 --type Plasma/Wallpaper --list 2>/dev/null | grep -Fq "$KDE_PACKAGE_ID"; then
+    kpackagetool6 --type Plasma/Wallpaper --upgrade "${PACKAGES[waywallen_display]}" \
+        || fail "Não foi possível atualizar o pacote Wallpaper Engine for KDE."
 else
-    kpackagetool6 --type Plasma/Wallpaper --install "${PACKAGES[waywallen_display]}"
+    kpackagetool6 --type Plasma/Wallpaper --install "${PACKAGES[waywallen_display]}" \
+        || fail "Não foi possível instalar o pacote Wallpaper Engine for KDE."
 fi
 
-info "Configurando o serviço de renderização em segundo plano"
+info "Configurando apenas o serviço headless do renderer"
+SERVICE_DIR="$CONFIG_HOME/systemd/user"
+SERVICE_FILE="$SERVICE_DIR/wallpaper-engine-kde.service"
 mkdir -p "$SERVICE_DIR"
 SERVICE_TMP="$SERVICE_FILE.tmp-$$"
+
 cat > "$SERVICE_TMP" <<EOF
 [Unit]
 Description=Wallpaper Engine for KDE (background renderer)
@@ -347,7 +367,7 @@ Wants=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart="$APP_DIR/AppRun" --no-ui --no-tray --ws-port=$CONTROL_PORT
+ExecStart="$APP_DIR/AppRun" --no-ui --no-tray --no-restore --ws-port=$CONTROL_PORT
 Restart=on-failure
 RestartSec=2
 
@@ -356,7 +376,8 @@ WantedBy=default.target
 EOF
 mv "$SERVICE_TMP" "$SERVICE_FILE"
 
-# Remove only launchers/autostart entries created by earlier versions of this fork.
+# Remove launchers created by earlier versions of this fork. Do not touch
+# the user's Steam library, wallpaper files, Waywallen database or settings.
 rm -f "$HOME/.local/bin/wallpaper-engine-kde"
 rm -f "$DATA_HOME/applications/wallpaper-engine-kde.desktop"
 rm -f "$CONFIG_HOME/autostart/wallpaper-engine-kde.desktop"
@@ -371,11 +392,11 @@ if systemctl --user list-unit-files plasma-plasmashell.service 2>/dev/null \
     | grep -q '^plasma-plasmashell.service'; then
     systemctl --user try-restart plasma-plasmashell.service || true
 else
-    warn "Reinicie a sessão do Plasma para carregar o novo pacote de wallpaper."
+    warn "Reinicie a sessão do Plasma para carregar o pacote atualizado."
 fi
 
 printf '\n\033[1;32mInstalação integrada concluída.\033[0m\n'
-printf 'Os três pacotes foram baixados separadamente e instalados em conjunto.\n'
-printf 'Waywallen está ativo somente como serviço: --no-ui --no-tray.\n'
-printf 'A interface e os controles ficam em Configurações do sistema → Papel de parede → Wallpaper Engine for KDE.\n'
-printf 'A biblioteca, as configurações pessoais e os wallpapers existentes do Waywallen foram preservados.\n'
+printf 'Três pacotes separados foram baixados, verificados e instalados automaticamente.\n'
+printf 'Waywallen está ativo somente como serviço: --no-ui --no-tray --no-restore.\n'
+printf 'A interface fica em Configurações do sistema → Papel de parede → Wallpaper Engine for KDE.\n'
+printf 'Sua biblioteca Steam, wallpapers, banco de dados e configurações existentes foram preservados.\n'

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QAbstractSocket>
 #include <QHash>
 #include <QObject>
 #include <QTimer>

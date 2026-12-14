@@ -257,7 +257,8 @@ ColumnLayout {
                         delegate: Loader {
                             Layout.fillWidth: true
                             sourceComponent: {
-                                if (modelData.choices && modelData.choices.length > 0)
+                                if ((modelData.options && modelData.options.length > 0) ||
+                                    (modelData.choices && modelData.choices.length > 0))
                                     return choiceEditor;
                                 if (modelData.type === "bool")
                                     return boolEditor;
@@ -317,14 +318,21 @@ ColumnLayout {
                                     QQC2.Label { text: root.propertyLabel(modelData.text) }
                                     QQC2.ComboBox {
                                         Layout.fillWidth: true
-                                        model: modelData.choices
+                                        readonly property bool hasOptions:
+                                            modelData.options && modelData.options.length > 0
+                                        model: hasOptions ? modelData.options : modelData.choices
+                                        textRole: hasOptions ? "label" : ""
+                                        valueRole: hasOptions ? "value" : ""
                                         Component.onCompleted: {
-                                            const index = model.indexOf(modelData.value);
+                                            const index = hasOptions
+                                                ? indexOfValue(modelData.value)
+                                                : model.indexOf(modelData.value);
                                             if (index >= 0) currentIndex = index;
                                         }
                                         onActivated: control.setWallpaperPropertyString(
                                                          control.selectedWallpaper.id,
-                                                         modelData.key, currentText)
+                                                         modelData.key,
+                                                         hasOptions ? String(currentValue) : currentText)
                                     }
                                 }
                             }
