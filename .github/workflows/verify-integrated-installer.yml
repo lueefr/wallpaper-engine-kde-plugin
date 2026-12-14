@@ -155,6 +155,13 @@ jobs:
           ref: 52b80a64a3825b75fe8204f02c040fa952f0475c
           path: waywallen
 
+      - name: Check out supported waywallen-display source
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/waywallen-display
+          ref: 51f837ae5de3e6a156504816e5fc5b0caac87cab
+          path: waywallen-display
+
       - name: Check out supported Open Wallpaper Engine source
         uses: actions/checkout@v4
         with:
