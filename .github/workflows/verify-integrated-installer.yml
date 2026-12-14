@@ -75,7 +75,15 @@ jobs:
           if re.search(r'^\s*ln\s+-s.*waywallen', source, re.M):
               raise SystemExit("The installer must not create a Waywallen launcher.")
 
-          print("Verified the three independent downloads, SHA-256 checks, headless service and Plasma KPackage.")
+          definition = source.find("stop_existing_waywallen() {")
+          calls = [
+              match.start()
+              for match in re.finditer(r"^stop_existing_waywallen\(\)$", source, re.M)
+          ]
+          if definition < 0 or not calls or min(calls) < definition:
+              raise SystemExit("stop_existing_waywallen must be defined before it is called.")
+
+          print("Verified separate downloads, SHA-256 checks, headless service and safe daemon replacement.")
           PY
 
   compatibility:
@@ -138,3 +146,6 @@ jobs:
           grep -F 'Qt6::WebSockets' waywallen-display/plugins/qml/CMakeLists.txt
           grep -F 'WW.WaywallenControl' waywallen-display/extensions/kde/package/contents/ui/config.qml
           grep -F 'Workshop' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'property.insert(QStringLiteral("options")' waywallen-display/plugins/qml/WaywallenControl.cpp
+          grep -F 'valueRole: hasOptions ? "value" : ""' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'hasOptions ? String(currentValue) : currentText' waywallen-display/extensions/kde/package/contents/ui/config.qml

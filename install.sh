@@ -99,6 +99,33 @@ install_qt_websockets() {
 
 install_qt_websockets
 
+stop_existing_waywallen() {
+    local daemon="org.waywallen.waywallen.Daemon"
+    local object="/org/waywallen/waywallen/Daemon"
+    local interface="org.waywallen.waywallen.Daemon1"
+
+    command -v busctl >/dev/null 2>&1 \
+        || fail "busctl não encontrado; instale systemd completo antes de continuar."
+
+    if ! busctl --user status "$daemon" >/dev/null 2>&1; then
+        return 0
+    fi
+
+    info "Encerrando a instância Waywallen anterior para evitar conflito de daemon/porta"
+    busctl --user call "$daemon" "$object" "$interface" Quit \
+        >/dev/null 2>&1 \
+        || fail "A instância Waywallen existente não aceitou o comando Quit. Feche-a e execute o instalador novamente."
+
+    for _ in {1..30}; do
+        if ! busctl --user status "$daemon" >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 0.5
+    done
+
+    fail "A instância Waywallen existente não encerrou. Feche-a e execute o instalador novamente."
+}
+
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 RUNTIME_ROOT="$DATA_HOME/wallpaper-engine-kde-plugin"
@@ -353,33 +380,6 @@ else
     kpackagetool6 --type Plasma/Wallpaper --install "${PACKAGES[waywallen_display]}" \
         || fail "Não foi possível instalar o pacote Wallpaper Engine for KDE."
 fi
-
-stop_existing_waywallen() {
-    local daemon="org.waywallen.waywallen.Daemon"
-    local object="/org/waywallen/waywallen/Daemon"
-    local interface="org.waywallen.waywallen.Daemon1"
-
-    command -v busctl >/dev/null 2>&1 \
-        || fail "busctl não encontrado; instale systemd completo antes de continuar."
-
-    if ! busctl --user status "$daemon" >/dev/null 2>&1; then
-        return 0
-    fi
-
-    info "Encerrando a instância Waywallen anterior para evitar conflito de daemon/porta"
-    busctl --user call "$daemon" "$object" "$interface" Quit \
-        >/dev/null 2>&1 \
-        || fail "A instância Waywallen existente não aceitou o comando Quit. Feche-a e execute o instalador novamente."
-
-    for _ in {1..30}; do
-        if ! busctl --user status "$daemon" >/dev/null 2>&1; then
-            return 0
-        fi
-        sleep 0.5
-    done
-
-    fail "A instância Waywallen existente não encerrou. Feche-a e execute o instalador novamente."
-}
 
 info "Configurando apenas o serviço headless do renderer"
 SERVICE_DIR="$CONFIG_HOME/systemd/user"
