@@ -205,11 +205,11 @@ jobs:
           print("Verified standalone Cargo daemon, headless flags and display backend binaries.")
           PY
 
-      - name: Verify VA-API DRM PRIME import fallback
+      - name: Verify VA-API DRM PRIME software fallback
         run: |
           bash distribution/scripts/apply-waywallen-video-fallback.sh "$GITHUB_WORKSPACE/waywallen"
           git -C waywallen diff --check
-          grep -F 'result.status = 3;' waywallen/plugins/org.waywallen.video/src/entry.cpp
+          grep -F 'fallback_vaapi_to_software' waywallen/plugins/org.waywallen.video/src/entry.cpp
           grep -F 'hypengw/wavsen.git#e234ef5c9d2c36aff01260291564680eebea5126' waywallen/lito.lock
           test -f waywallen/vendor/wavsen/lito.toml
           grep -F '[patch."https://github.com/hypengw/wavsen.git"]' waywallen/.lito/config.toml
@@ -218,7 +218,38 @@ jobs:
           import pathlib
           import re
 
-          source = pathlib.Path("waywallen/vendor/wavsen/src/ffi/ffmpeg/image.cppm").read_text(encoding="utf-8")
+          root = pathlib.Path("waywallen")
+          entry = (root / "plugins/org.waywallen.video/src/entry.cpp").read_text(encoding="utf-8")
+          if entry.count("fallback_vaapi_to_software(") != 3:
+              raise SystemExit("Expected the VA-API fallback helper and both initial/runtime call sites.")
+          helper_start = entry.index("bool fallback_vaapi_to_software(")
+          helper_end = entry.index("auto convert_retained(", helper_start)
+          helper = entry[helper_start:helper_end]
+          for required in (
+              "hwaccel != HwAccel::Auto",
+              "FrameKind::VaapiDrm",
+              "HwAccel::None",
+              "VideoDecoder::open_with_vk",
+              "publish_hwdec_tag(host, decoder->get()->kind())",
+          ):
+              if required not in helper:
+                  raise SystemExit(f"Software fallback helper is missing: {required}")
+
+          apply_start = entry.index("bool apply_video_target(")
+          apply_end = entry.index("int run_selftest(", apply_start)
+          apply = entry[apply_start:apply_end]
+          if apply.count("result.status = 3;") != 1:
+              raise SystemExit("Only render-target allocation failure may use status=3.")
+          if apply.index("result.status = 3;") > apply.index("auto converted = convert_retained"):
+              raise SystemExit("VA-API import errors must not be classified as output-scheme rejection.")
+          if "fallback_vaapi_to_software(host, decoder, producer, opt" not in apply:
+              raise SystemExit("Initial render-target conversion does not retry with software decoding.")
+          if "fkind == wavsen::video::FrameKind::VaapiDrm" not in entry:
+              raise SystemExit("Runtime VA-API conversion failures are not covered.")
+          if "continuing with software decoding" not in entry:
+              raise SystemExit("Runtime fallback diagnostics are missing.")
+
+          source = (root / "vendor/wavsen/src/ffi/ffmpeg/image.cppm").read_text(encoding="utf-8")
           if source.count("auto  pixels  = memory.unwrap_unchecked();") != 1:
               raise SystemExit("wavsen must unwrap the mutable Pixels allocation exactly once.")
           if source.count("auto  owner   = rstd::sync::Arc<image::Pixels>::try_make(rstd::move(pixels));") != 1:
@@ -235,9 +266,8 @@ jobs:
           )
           if not block:
               raise SystemExit("wavsen mutable allocation / ownership transfer block is inconsistent.")
-          print("Verified a single mutable Pixels allocation followed by exactly one Arc owner.")
+          print("Verified initial and streaming VA-API-to-software fallback, status semantics and wavsen ownership.")
           PY
-
       - name: Apply the OWE legacy Scene controls
         run: |
           bash distribution/scripts/apply-owe-compat.sh "$GITHUB_WORKSPACE/open-wallpaper-engine"
