@@ -219,11 +219,6 @@ jobs:
           import re
 
           source = pathlib.Path("waywallen/vendor/wavsen/src/ffi/ffmpeg/image.cppm").read_text(encoding="utf-8")
-          expected = """    auto  pixels  = memory.unwrap_unchecked();
-              auto* data    = pixels.data_mut();
-              auto  owner   = rstd::sync::Arc<image::Pixels>::try_make(rstd::move(pixels));
-              if (owner.is_err()) return AVERROR(ENOMEM);
-              auto  raw     = rstd::move(owner).unwrap_unchecked().into_raw();"""
           if source.count("auto  pixels  = memory.unwrap_unchecked();") != 1:
               raise SystemExit("wavsen must unwrap the mutable Pixels allocation exactly once.")
           if source.count("auto  owner   = rstd::sync::Arc<image::Pixels>::try_make(rstd::move(pixels));") != 1:
