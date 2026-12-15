@@ -1162,6 +1162,9 @@ void WaywallenControl::handleRemoteAvailability(const QByteArray& payload) {
             if (!id.isEmpty()) m_sourceId = id;
             QVariantList sorts;
             QVariantList filters;
+            QVariantMap actions;
+            QVariantMap status;
+            QString avatar;
             for (const auto& sourceField : source) {
                 if (sourceField.wire != 2) continue;
                 if (sourceField.number == 4) {
@@ -1182,6 +1185,29 @@ void WaywallenControl::handleRemoteAvailability(const QByteArray& payload) {
                     }
                     item.insert(QStringLiteral("options"), options);
                     if (!item.value(QStringLiteral("key")).toString().isEmpty()) sorts.push_back(item);
+                } else if (sourceField.number == 10) {
+                    QVector<Field> action;
+                    if (!decodeFields(sourceField.bytes, action)) continue;
+                    const QString actionId = stringField(action, 1);
+                    if (!actionId.isEmpty()) {
+                        actions.insert(actionId, QVariantMap {
+                            {QStringLiteral("label"), stringField(action, 2)},
+                            {QStringLiteral("visible"), integerField(action, 6) != 0},
+                            {QStringLiteral("enabled"), integerField(action, 7) != 0}
+                        });
+                    }
+                } else if (sourceField.number == 11) {
+                    QVector<Field> row;
+                    if (!decodeFields(sourceField.bytes, row)) continue;
+                    const QString statusId = stringField(row, 1);
+                    if (!statusId.isEmpty()) {
+                        status.insert(statusId, QVariantMap {
+                            {QStringLiteral("label"), stringField(row, 2)},
+                            {QStringLiteral("value"), stringField(row, 5)}
+                        });
+                    }
+                } else if (sourceField.number == 14) {
+                    avatar = text(sourceField.bytes);
                 } else if (sourceField.number == 15) {
                     QVector<Field> filter;
                     if (!decodeFields(sourceField.bytes, filter)) continue;
@@ -1212,6 +1238,18 @@ void WaywallenControl::handleRemoteAvailability(const QByteArray& payload) {
             if (m_workshopFilters != filters) {
                 m_workshopFilters = filters;
                 emit workshopFiltersChanged();
+            }
+            if (m_remoteActions != actions) {
+                m_remoteActions = actions;
+                emit remoteActionsChanged();
+            }
+            if (m_remoteStatus != status) {
+                m_remoteStatus = status;
+                emit remoteStatusChanged();
+            }
+            if (m_remoteAvatar != avatar) {
+                m_remoteAvatar = avatar;
+                emit remoteAvatarChanged();
             }
         }
     }
@@ -1393,4 +1431,7 @@ void WaywallenControl::handleQrLoginProgress(const QByteArray& payload) {
         m_loginStatus = tr("Starting Steam login…");
     }
     emit loginStatusChanged();
+    if (state == 5) {
+        sendRequest(50, QByteArray::fromHex("0801"), QStringLiteral("remote_availability"));
+    }
 }
