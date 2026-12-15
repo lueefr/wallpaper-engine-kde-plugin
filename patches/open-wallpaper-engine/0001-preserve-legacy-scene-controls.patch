@@ -1,0 +1,261 @@
+diff --git a/cli/scene/src/waywallen.cpp b/cli/scene/src/waywallen.cpp
+index 0000000..0000000 100644
+--- a/cli/scene/src/waywallen.cpp
++++ b/cli/scene/src/waywallen.cpp
+@@ -60,6 +60,8 @@ struct Options {
+     bool                         test_pattern { false };
+     float                        initial_volume { 1.0f };
+     float                        initial_playback_rate { 1.0f };
++    float                        initial_wallpaper_volume { 1.0f };
++    owe::FillMode                initial_fill_mode { owe::FillMode::ASPECTCROP };
+     bool                         initial_mouse_parallax { true };
+     bool                         settings_enable_audio { true };
+     bool                         property_enable_audio { true };
+@@ -71,6 +73,8 @@ constexpr const char* kSettingsEnableAudioKey = "enable_audio";
+ constexpr const char* kPropertyEnableAudioKey = "waywallen.enable_audio";
+ constexpr const char* kPlaybackSpeedKey       = "waywallen.playback_speed";
+ constexpr const char* kMouseParallaxKey       = "waywallen.mouse_parallax";
++constexpr const char* kWallpaperVolumeKey     = "waywallen.wallpaper_volume";
++constexpr const char* kSceneFillModeKey       = "waywallen.scene_fill_mode";
+ 
+ [[noreturn]] void die(ref<str> msg) {
+     rstd_error("waywallen-wescene-renderer: {}", msg);
+@@ -475,6 +479,6 @@ bool parse_playback_rate(ref<str> text, float& out) {
+ bool parse_playback_rate(ref<str> text, float& out) {
+     auto pct = rstd::from_str<f64>(text.trim_ascii());
+-    if (pct.is_err() || ! pct->is_finite() || *pct < f64(10.0) || *pct > f64(400.0)) return false;
++    if (pct.is_err() || ! pct->is_finite() || *pct < f64(10.0) || *pct > f64(1600.0)) return false;
+     out = static_cast<float>(pct->to_primitive() / 100.0);
+     return true;
+ }
+@@ -495,8 +499,8 @@ bool parse_user_property_playback_rate(const owe::Json& raw, float& out) {
+     if (value.is_number()) {
+         auto number = value.as_f64();
+         if (number.is_none() || ! number->is_finite()) return false;
+         const auto pct = number->to_primitive();
+-        if (pct < 10.0 || pct > 400.0) return false;
++        if (pct < 10.0 || pct > 1600.0) return false;
+         out = static_cast<float>(pct / 100.0);
+         return true;
+     }
+@@ -507,7 +511,66 @@ bool parse_user_property_playback_rate(const owe::Json& raw, float& out) {
+     }
+     return false;
+ }
+ 
++bool parse_wallpaper_volume(ref<str> text, float& out) {
++    auto pct = rstd::from_str<f64>(text.trim_ascii());
++    if (pct.is_err() || ! pct->is_finite() || *pct < f64(0.0) || *pct > f64(100.0)) return false;
++    out = static_cast<float>(pct->to_primitive() / 100.0);
++    return true;
++}
++
++bool parse_wallpaper_volume_wire(const char* raw, float& out) {
++    if (! raw) return false;
++    auto text = as_str(raw);
++    return text.is_ok() && parse_wallpaper_volume(*text, out);
++}
++
++bool parse_user_property_wallpaper_volume(const owe::Json& raw, float& out) {
++    auto        member = raw.get("value"_str);
++    const auto& value  = member.is_some() ? **member : raw;
++    if (value.is_number()) {
++        auto number = value.as_f64();
++        if (number.is_none() || ! number->is_finite()) return false;
++        const auto pct = number->to_primitive();
++        if (pct < 0.0 || pct > 100.0) return false;
++        out = static_cast<float>(pct / 100.0);
++        return true;
++    }
++    if (value.is_string()) {
++        return parse_wallpaper_volume(*value.as_str(), out);
++    }
++    return false;
++}
++
++bool parse_scene_fill_mode(ref<str> text, owe::FillMode& out) {
++    const auto mode = text.trim_ascii();
++    if (mode == "fit"_str) {
++        out = owe::FillMode::ASPECTFIT;
++        return true;
++    }
++    if (mode == "crop"_str) {
++        out = owe::FillMode::ASPECTCROP;
++        return true;
++    }
++    if (mode == "stretch"_str) {
++        out = owe::FillMode::STRETCH;
++        return true;
++    }
++    return false;
++}
++
++bool parse_scene_fill_mode_wire(const char* raw, owe::FillMode& out) {
++    if (! raw) return false;
++    auto text = as_str(raw);
++    return text.is_ok() && parse_scene_fill_mode(*text, out);
++}
++
++bool parse_user_property_scene_fill_mode(const owe::Json& raw, owe::FillMode& out) {
++    auto        member = raw.get("value"_str);
++    const auto& value  = member.is_some() ? **member : raw;
++    return value.is_string() && parse_scene_fill_mode(*value.as_str(), out);
++}
++
+ int32_t parse_i32(const char* s, int32_t def) {
+     if (! s) return def;
+     auto text = as_str(s);
+@@ -629,6 +688,26 @@ auto initial_user_properties(Options& opts, ref<str> source) -> Result<empty, String> {
+             }
+             return;
+         }
++        if (k == as_str(kWallpaperVolumeKey).unwrap()) {
++            float volume = 1.0f;
++            if (parse_user_property_wallpaper_volume(v, volume)) {
++                opts.initial_wallpaper_volume = volume;
++            } else {
++                rstd_warn("waywallen-wescene-renderer: invalid {} initial value; using 100",
++                          kWallpaperVolumeKey);
++            }
++            return;
++        }
++        if (k == as_str(kSceneFillModeKey).unwrap()) {
++            auto mode = owe::FillMode::ASPECTCROP;
++            if (parse_user_property_scene_fill_mode(v, mode)) {
++                opts.initial_fill_mode = mode;
++            } else {
++                rstd_warn("waywallen-wescene-renderer: invalid {} initial value; using crop",
++                          kSceneFillModeKey);
++            }
++            return;
++        }
+         if (k == as_str(kMouseParallaxKey).unwrap()) {
+             bool enabled = true;
+             if (parse_user_property_bool(v, enabled)) {
+@@ -659,8 +738,9 @@ auto scene_config(Options& opts, const Option<owe::SceneLoadBenchHandle>& load_bench)
+     wp_config.user_properties = rstd::move(opts.initial_user_properties);
+     wp_config.fps             = opts.initial_fps;
+     wp_config.speed           = opts.initial_playback_rate;
++    wp_config.fill_mode       = opts.initial_fill_mode;
+     wp_config.mouse_parallax  = opts.initial_mouse_parallax;
+-    wp_config.volume          = f32(opts.initial_volume).clamp(f32(), f32(1.0f)).to_primitive();
++    wp_config.volume          = f32(opts.initial_volume * opts.initial_wallpaper_volume).clamp(f32(), f32(1.0f)).to_primitive();
+     wp_config.volume_scale    = 0.0f;
+     wp_config.muted           = ! (opts.settings_enable_audio && opts.property_enable_audio);
+     return wp_config;
+@@ -790,6 +870,7 @@ struct HostState {
+     u64                              last_audio_generation {};
+     u64                              last_audio_sequence {};
+     f32                              base_volume { 1.0f };
++    f32                              wallpaper_volume_scale { 1.0f };
+ 
+     Mutex<BridgeSubscriptions> subscriptions { BridgeSubscriptions {} };
+ 
+@@ -820,2 +901,2 @@ float effective_volume(const HostState& s) {
+-    return s.base_volume.clamp(f32(), f32(1.0f)).to_primitive();
++    return (s.base_volume * s.wallpaper_volume_scale).clamp(f32(), f32(1.0f)).to_primitive();
+ }
+@@ -918,6 +1000,29 @@ void set_playback_rate(HostState& s, const char* value) {
+     if (s.wp) s.wp->setSpeed(rate);
+ }
+ 
++void set_wallpaper_volume(HostState& s, const char* value) {
++    float volume = 1.0f;
++    if (! parse_wallpaper_volume_wire(value, volume)) {
++        rstd_warn("waywallen-wescene-renderer: invalid {} value '{}'; ignoring",
++                  kWallpaperVolumeKey,
++                  value ? value : "");
++        return;
++    }
++    s.wallpaper_volume_scale = f32(volume);
++    if (s.wp) s.wp->setVolume(effective_volume(s));
++}
++
++void set_scene_fill_mode(HostState& s, const char* value) {
++    auto mode = owe::FillMode::ASPECTCROP;
++    if (! parse_scene_fill_mode_wire(value, mode)) {
++        rstd_warn("waywallen-wescene-renderer: invalid {} value '{}'; ignoring",
++                  kSceneFillModeKey,
++                  value ? value : "");
++        return;
++    }
++    if (s.wp) s.wp->setFillMode(mode);
++}
++
+ void set_mouse_parallax(HostState& s, const char* value) {
+     bool enabled = true;
+     if (! parse_bool_wire(value, enabled)) {
+@@ -966,6 +1072,12 @@ void apply_control(HostState& s, ww_bridge_control_t& msg) {
+             } else if ((CStr::from_ptr(key).to_bytes() ==
+                         CStr::from_ptr(kPlaybackSpeedKey).to_bytes())) {
+                 set_playback_rate(s, val);
++            } else if (CStr::from_ptr(key).to_bytes() ==
++                       CStr::from_ptr(kWallpaperVolumeKey).to_bytes()) {
++                set_wallpaper_volume(s, val);
++            } else if (CStr::from_ptr(key).to_bytes() ==
++                       CStr::from_ptr(kSceneFillModeKey).to_bytes()) {
++                set_scene_fill_mode(s, val);
+             } else if (CStr::from_ptr(key).to_bytes() ==
+                        CStr::from_ptr(kMouseParallaxKey).to_bytes()) {
+                 set_mouse_parallax(s, val);
+@@ -1232,4 +1342,5 @@ int main(int argc, char** argv) {
+     host.wp          = &wp;
+     host.base_volume = f32(opts.initial_volume);
++    host.wallpaper_volume_scale = f32(opts.initial_wallpaper_volume);
+     host.settings_enable_audio.store(opts.settings_enable_audio,
+                                      rstd::sync::atomic::Ordering::Release);
+diff --git a/plugins/waywallen/wallpaper_engine/wallpaper.lua b/plugins/waywallen/wallpaper_engine/wallpaper.lua
+index 0000000..0000000 100644
+--- a/plugins/waywallen/wallpaper_engine/wallpaper.lua
++++ b/plugins/waywallen/wallpaper_engine/wallpaper.lua
+@@ -131,12 +131,33 @@ local PLAYBACK_SPEED_PROPERTY = {
+     text = tr("Playback speed"),
+     type = "slider",
+     min = 10,
+-    max = 400,
++    max = 1600,
+     step = 10,
+     suffix = "%",
+     value = 100,
+ }
+ 
++local WALLPAPER_VOLUME_PROPERTY = {
++    text = tr("Volume"),
++    type = "slider",
++    min = 0,
++    max = 100,
++    step = 1,
++    suffix = "%",
++    value = 100,
++}
++
++local SCENE_FILL_MODE_PROPERTY = {
++    text = tr("Display mode"),
++    type = "combo",
++    value = "crop",
++    options = {
++        { label = tr("Keep Aspect Ratio"), value = "fit" },
++        { label = tr("Scale and Crop"), value = "crop" },
++        { label = tr("Scale to Fill"), value = "stretch" },
++    },
++}
++
+ local function project_properties(manifest)
+     if not manifest then return nil end
+     local props = type(manifest.general) == "table" and manifest.general.properties
+@@ -241,7 +259,15 @@ local function add_predefined_properties(entry, props)
+         props["waywallen.mouse_parallax"] = {
+             text = tr("Mouse parallax"),
+             type = "bool",
+             value = true,
+         }
+     end
++    if entry.wp_type == "scene" then
++        if props["waywallen.wallpaper_volume"] == nil then
++            props["waywallen.wallpaper_volume"] = WALLPAPER_VOLUME_PROPERTY
++        end
++        if props["waywallen.scene_fill_mode"] == nil then
++            props["waywallen.scene_fill_mode"] = SCENE_FILL_MODE_PROPERTY
++        end
++    end
+ end

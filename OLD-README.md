@@ -1,3 +1,11 @@
+> **Legacy documentation — do not use these installation instructions for current KDE Plasma.**
+>
+> This file documents the original in-process renderer. Its Vulkan scene renderer is loaded into `plasmashell`, so a renderer crash can take down the desktop. The project moved to [Waywallen](https://github.com/waywallen/waywallen), which provides a separate daemon/display architecture.
+>
+> Use the current installation and download links in the [main README](README.md). The original instructions below are kept only as historical reference.
+>
+> ---
+>
 # Wallpaper Engine for Kde
 A wallpaper plugin integrating [wallpaper engine](https://store.steampowered.com/app/431960/Wallpaper_Engine) into kde wallpaper setting.  
 

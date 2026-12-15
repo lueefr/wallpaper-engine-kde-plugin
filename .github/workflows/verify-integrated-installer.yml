@@ -1,0 +1,419 @@
+name: Verify headless KDE installer and integration
+
+on:
+  push:
+    branches:
+      - main
+      - "maintenance/**"
+    paths:
+      - "install.sh"
+      - "scripts/**"
+      - "integrations/waywallen-display/**"
+      - "tests/**"
+      - ".github/workflows/verify-integrated-installer.yml"
+      - ".github/workflows/build-integrated-bundle.yml"
+  pull_request:
+    paths:
+      - "install.sh"
+      - "scripts/**"
+      - "integrations/waywallen-display/**"
+      - ".github/workflows/verify-integrated-installer.yml"
+      - ".github/workflows/build-integrated-bundle.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    name: Shell, Python and packaging contract
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate all shell scripts
+        run: |
+          bash -n install.sh
+          bash -n scripts/build-waywallen-runtime.sh
+          bash -n scripts/apply-waywallen-video-fallback.sh
+          bash -n scripts/apply-waywallen-display-integration.sh
+          bash -n scripts/apply-owe-compat.sh
+          bash -n scripts/package-owe-runtime.sh
+
+      - name: Run isolated installer end-to-end tests
+        run: |
+          bash -n tests/installer-e2e.sh
+          bash tests/installer-e2e.sh
+
+      - name: Compile Python blocks embedded in installer
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          source = pathlib.Path("install.sh").read_text(encoding="utf-8")
+          programs = re.findall(r"<<'PY'[^\n]*\n(.*?)\nPY(?=\n|$)", source, re.S)
+          if len(programs) < 3:
+              raise SystemExit(f"Expected at least 3 embedded Python blocks, found {len(programs)}")
+          for index, program in enumerate(programs, start=1):
+              compile(program, f"install.sh:python-block-{index}", "exec")
+          print(f"Validated {len(programs)} embedded Python blocks")
+          PY
+
+      - name: Verify component build cache contract
+        run: |
+          python3 - <<'PY'
+          import pathlib
+
+          source = pathlib.Path(".github/workflows/build-integrated-bundle.yml").read_text(encoding="utf-8")
+          jobs = {
+              "build-waywallen": ("waywallen-cache", "waywallen-cache-key", "waywallen-native-build-v2-", "cache-output/waywallen"),
+              "build-owe": ("owe-cache", "owe-cache-key", "owe-plugin-build-v3-", "open-wallpaper-engine/dist"),
+              "build-display": ("display-cache", "display-cache-key", "waywallen-kde-build-v2-", "waywallen-display/build"),
+          }
+          starts = sorted((source.index(f"  {name}:"), name) for name in jobs)
+          for index, (start, name) in enumerate(starts):
+              end = starts[index + 1][0] if index + 1 < len(starts) else source.index("  package:", start)
+              block = source[start:end]
+              cache_id, key_step_id, key_prefix, output_path = jobs[name]
+              key_output = "key: $" + "{{ steps." + key_step_id + ".outputs.key }}"
+              required = (
+                  "actions/cache/restore@v4",
+                  "actions/cache/save@v4",
+                  f"id: {cache_id}",
+                  f"id: {key_step_id}",
+                  key_prefix,
+                  key_output,
+                  "restore-keys:",
+                  f"steps.{cache_id}.outputs.cache-hit != 'true'",
+                  "hashFiles(",
+                  "matrix.arch",
+                  "needs.resolve.outputs.",
+                  output_path,
+              )
+              missing = [value for value in required if value not in block]
+              if missing:
+                  raise SystemExit(f"{name} cache contract missing: {', '.join(missing)}")
+              if block.count(key_output) != 2:
+                  raise SystemExit(f"{name} restore and save must reuse the exact same pre-build cache key.")
+              key_step = block.find(f"id: {key_step_id}")
+              restore_step = block.find(f"id: {cache_id}")
+              if key_step < 0 or restore_step < key_step:
+                  raise SystemExit(f"{name} cache key must be computed before cache restore and build mutations.")
+              upload = block.find("actions/upload-artifact@v4")
+              save = block.find("actions/cache/save@v4")
+              if upload < 0 or save < upload:
+                  raise SystemExit(f"{name} cache must only be saved after artifact upload succeeds.")
+              if f"steps.{cache_id}.outputs.cache-hit != 'true'" not in block:
+                  raise SystemExit(f"{name} must skip compilation only on an exact cache hit.")
+          print("Verified immutable pre-build cache keys, exact-hit build skipping and success-only cache saves.")
+          PY
+
+      - name: Verify installer contract
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          source = pathlib.Path("install.sh").read_text(encoding="utf-8")
+          required = (
+              'readonly RELEASE_TAG="integrated-nightly"',
+              'MANIFEST_NAME="integrated-waywallen-manifest-$ARCH.json"',
+              'for component in waywallen waywallen_display open_wallpaper_engine',
+              'sha256sum --check --status',
+              'tar -xzf "${PACKAGES[waywallen]}" -C "$TEMP_DIR"',
+              '--no-ui --no-tray --ws-port=$CONTROL_PORT',
+              'systemctl --user enable --now wallpaper-engine-kde.service',
+              'busctl --user call "$daemon" "$object" "$interface" Quit',
+              'kpackagetool6 --type Plasma/Wallpaper',
+          )
+          missing = [value for value in required if value not in source]
+          if missing:
+              raise SystemExit("Installer contract missing: " + ", ".join(missing))
+
+          if "--appimage-extract" in source:
+              raise SystemExit("The installer must not extract an AppImage.")
+          if re.search(r'^\s*Exec=.*waywallen-ui', source, re.M):
+              raise SystemExit("The installer must not start the Waywallen GUI.")
+          if re.search(r'^\s*ln\s+-s.*waywallen', source, re.M):
+              raise SystemExit("The installer must not create a Waywallen launcher.")
+
+          definition = source.find("stop_existing_waywallen() {")
+          calls = [
+              match.start()
+              for match in re.finditer(r"^stop_existing_waywallen\(\)$", source, re.M)
+          ]
+          if definition < 0 or not calls or min(calls) < definition:
+              raise SystemExit("stop_existing_waywallen must be defined before it is called.")
+
+          print("Verified separate downloads, SHA-256 checks, headless service and safe daemon replacement.")
+          PY
+
+  compatibility:
+    name: Verify pinned upstream patches
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out this fork
+        uses: actions/checkout@v4
+        with:
+          path: distribution
+
+      - name: Check out supported Waywallen source
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/waywallen
+          ref: 52b80a64a3825b75fe8204f02c040fa952f0475c
+          path: waywallen
+
+      - name: Check out supported waywallen-display source
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/waywallen-display
+          ref: 51f837ae5de3e6a156504816e5fc5b0caac87cab
+          path: waywallen-display
+
+      - name: Check out supported Open Wallpaper Engine source
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/open-wallpaper-engine
+          ref: 07621bc70b497b362753063d4afe518139806cc4
+          path: open-wallpaper-engine
+
+      - name: Verify Waywallen native headless build inputs
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import tomllib
+
+          root = pathlib.Path("waywallen")
+          manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+          if manifest.get("package", {}).get("name") != "waywallen":
+              raise SystemExit("Expected the standalone Waywallen Rust daemon crate.")
+          if not (root / "Cargo.lock").is_file() or not (root / "src/main.rs").is_file():
+              raise SystemExit("The native Waywallen daemon source or lockfile is missing.")
+          main = (root / "src/main.rs").read_text(encoding="utf-8")
+          if "waywallen::daemon::run(config)" not in main:
+              raise SystemExit("The selected binary is not the Waywallen daemon.")
+          cli = (root / "src/daemon/cli.rs").read_text(encoding="utf-8")
+          if "pub no_ui: bool" not in cli or "pub no_tray: bool" not in cli:
+              raise SystemExit("The daemon does not expose the required headless launch flags.")
+          display = tomllib.loads(
+              (pathlib.Path("waywallen-display") / "Cargo.toml").read_text(encoding="utf-8")
+          )
+          names = {target.get("name") for target in display.get("bin", [])}
+          if not {"waywallen-layer-shell", "waywallen-x11"}.issubset(names):
+              raise SystemExit("The selected display source is missing a required backend binary.")
+          print("Verified standalone Cargo daemon, headless flags and display backend binaries.")
+          PY
+
+      - name: Verify VA-API DRM PRIME software fallback
+        run: |
+          bash distribution/scripts/apply-waywallen-video-fallback.sh "$GITHUB_WORKSPACE/waywallen"
+          git -C waywallen diff --check
+          grep -F 'fallback_vaapi_to_software' waywallen/plugins/org.waywallen.video/src/entry.cpp
+          grep -F 'hypengw/wavsen.git#e234ef5c9d2c36aff01260291564680eebea5126' waywallen/lito.lock
+          test -f waywallen/vendor/wavsen/lito.toml
+          grep -F '[patch."https://github.com/hypengw/wavsen.git"]' waywallen/.lito/config.toml
+          grep -F 'path = "vendor/wavsen"' waywallen/.lito/config.toml
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          root = pathlib.Path("waywallen")
+          entry = (root / "plugins/org.waywallen.video/src/entry.cpp").read_text(encoding="utf-8")
+          if entry.count("fallback_vaapi_to_software(") != 3:
+              raise SystemExit("Expected the VA-API fallback helper and both initial/runtime call sites.")
+          helper_start = entry.index("bool fallback_vaapi_to_software(")
+          helper_end = entry.index("auto convert_retained(", helper_start)
+          helper = entry[helper_start:helper_end]
+          for required in (
+              "hwaccel != HwAccel::Auto",
+              "FrameKind::VaapiDrm",
+              "HwAccel::None",
+              "VideoDecoder::open_with_vk",
+              "publish_hwdec_tag(host, decoder->get()->kind())",
+          ):
+              if required not in helper:
+                  raise SystemExit(f"Software fallback helper is missing: {required}")
+
+          apply_start = entry.index("bool apply_video_target(")
+          apply_end = entry.index("int run_selftest(", apply_start)
+          apply = entry[apply_start:apply_end]
+          allocation_error = re.search(
+              r"int rc = ww_bridge_pool_prepare_target.*?result\.status = 3;.*?prepare render target:",
+              apply,
+              re.S,
+          )
+          if not allocation_error:
+              raise SystemExit("Only render-target allocation failure may use status=3.")
+          conversion_branch = apply[apply.index("auto converted = convert_retained"):]
+          if "result.status = 3;" in conversion_branch:
+              raise SystemExit("VA-API import errors must not be classified as output-scheme rejection.")
+          if "fallback_vaapi_to_software(host, decoder, producer, opt" not in apply:
+              raise SystemExit("Initial render-target conversion does not retry with software decoding.")
+          if "fkind == wavsen::video::FrameKind::VaapiDrm" not in entry:
+              raise SystemExit("Runtime VA-API conversion failures are not covered.")
+          if "continuing with software decoding" not in entry:
+              raise SystemExit("Runtime fallback diagnostics are missing.")
+
+          source = (root / "vendor/wavsen/src/ffi/ffmpeg/image.cppm").read_text(encoding="utf-8")
+          if source.count("auto  pixels  = memory.unwrap_unchecked();") != 1:
+              raise SystemExit("wavsen must unwrap the mutable Pixels allocation exactly once.")
+          if source.count("auto  owner   = rstd::sync::Arc<image::Pixels>::try_make(rstd::move(pixels));") != 1:
+              raise SystemExit("wavsen must create exactly one Arc owner after mutable access.")
+          if source.count("auto owner = rstd::sync::Arc<image::Pixels>::try_make(memory.unwrap_unchecked());"):
+              raise SystemExit("The stale Arc owner declaration is still present.")
+          block = re.search(
+              r"    auto  pixels  = memory\.unwrap_unchecked\(\);\n"
+              r"    auto\* data    = pixels\.data_mut\(\);\n"
+              r"    auto  owner   = rstd::sync::Arc<image::Pixels>::try_make\(rstd::move\(pixels\)\);\n"
+              r"    if \(owner\.is_err\(\)\) return AVERROR\(ENOMEM\);\n"
+              r"    auto  raw     = rstd::move\(owner\)\.unwrap_unchecked\(\)\.into_raw\(\);",
+              source,
+          )
+          if not block:
+              raise SystemExit("wavsen mutable allocation / ownership transfer block is inconsistent.")
+          print("Verified initial and streaming VA-API-to-software fallback, status semantics and wavsen ownership.")
+          PY
+      - name: Apply the OWE legacy Scene controls
+        run: |
+          bash distribution/scripts/apply-owe-compat.sh "$GITHUB_WORKSPACE/open-wallpaper-engine"
+          git -C open-wallpaper-engine diff --check
+          grep -F 'waywallen.scene_fill_mode' open-wallpaper-engine/cli/scene/src/waywallen.cpp
+          grep -F 'waywallen.wallpaper_volume' open-wallpaper-engine/cli/scene/src/waywallen.cpp
+          grep -F 'tools.pkg-config.executable=' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'apply-waywallen-video-fallback.sh' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'lito_retry() {' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'lito_retry "$LITO_BIN" -C "$WAYWALLEN_SRC" install' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'lito_retry env OWE_WAYWALLEN_PLUGIN_BUNDLE_LAYOUT=ON "$LITO_BIN" install' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'LITO_INSTALL_RETRIES: "5"' distribution/.github/workflows/build-integrated-bundle.yml
+          grep -F 'clangdev=22' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'libcxxabi=20.1.8' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F 'libunwind=1.8.3' open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          ! grep -F "printf '  - nodefaults" open-wallpaper-engine/scripts/build_waywallen_plugin.sh
+          grep -F '  - nodefaults' open-wallpaper-engine/environment.yml
+          grep -F 'LITO_VERSION: v0.8.17' distribution/.github/workflows/build-integrated-bundle.yml
+          grep -F '7ae40f7eb78a67a7775d5bb2dafe24cae540caed6b2649e9b8d6e4a6105af478' distribution/.github/workflows/build-integrated-bundle.yml
+          grep -F 'c5e8100791258a904c81750dd0d666c7af6413ab74da1f84f7955c4fdf680be4' distribution/.github/workflows/build-integrated-bundle.yml
+          grep -F 'waywallen-video-plugin' distribution/scripts/package-owe-runtime.sh
+          grep -F 'libwaywallen-bridge.so' distribution/scripts/package-owe-runtime.sh
+          grep -F 'libavcodec.so.61' distribution/scripts/package-owe-runtime.sh
+          grep -F 'wavsen.git#e234ef5c9d2c36aff01260291564680eebea5126' distribution/scripts/apply-waywallen-video-fallback.sh
+          ! grep -F -- '--no-config' distribution/scripts/package-owe-runtime.sh
+          grep -F '"$LITO_BIN" -C "$WAYWALLEN_SRC" install' distribution/scripts/package-owe-runtime.sh
+          grep -F 'path = "vendor/wavsen"' distribution/scripts/apply-waywallen-video-fallback.sh
+          python3 - <<'PY'
+          import pathlib
+
+          source = pathlib.Path("distribution/scripts/package-owe-runtime.sh").read_text(encoding="utf-8")
+          required = (
+              '''patchelf --set-rpath '$ORIGIN/../../../.runtime/lib' "$BUNDLE_DIR/bin/owe-scene"''',
+              '''patchelf --set-rpath '$ORIGIN:$ORIGIN/../../../../.runtime/lib' "$BUNDLE_DIR/bin/weweb/owe-web"''',
+              '''patchelf --set-rpath '$ORIGIN/../../../.runtime/lib' "$VIDEO_BUNDLE/bin/waywallen-video-renderer"''',
+          )
+          missing = [value for value in required if value not in source]
+          if missing:
+              raise SystemExit("Missing relocatable renderer paths: " + ", ".join(missing))
+          print("Verified relocatable OWE, web and video renderer paths.")
+          PY
+
+  display-integration:
+    name: Verify Plasma QML integration applies
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out waywallen-display
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/waywallen-display
+          ref: 51f837ae5de3e6a156504816e5fc5b0caac87cab
+          path: waywallen-display
+
+      - name: Check out this fork
+        uses: actions/checkout@v4
+        with:
+          path: distribution
+
+      - name: Apply integrated KDE settings panel
+        run: |
+          bash distribution/scripts/apply-waywallen-display-integration.sh "$GITHUB_WORKSPACE/waywallen-display"
+          git -C waywallen-display diff --check
+          grep -F 'Qt6::WebSockets' waywallen-display/plugins/qml/CMakeLists.txt
+          grep -F 'asynchronous: false' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'WaywallenConfigurationContent.qml' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          ! grep -F 'Plugin/WaywallenDisplayEmbed' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'WW.WaywallenControl' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'implicitWidth: 960' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'Qt.createComponent(' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'Qt.resolvedUrl("WaywallenConfigurationContent.qml")' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'Component.PreferSynchronous' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'contentLoader.sourceComponent = root.contentComponent' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'root.reportLoadError(root.contentComponent.errorString())' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'property string loadError' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'asynchronous: false' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'Layout.minimumWidth: 640' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          ! grep -F 'implicitWidth: root.implicitWidth' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          ! grep -F 'Component.onCompleted: setSource(' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'onLoaded:' waywallen-display/extensions/kde/package/contents/ui/config.qml
+          grep -F 'implicitWidth: 960' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'GridView {' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          ! grep -F 'clearButtonEnabled' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'Fit to resolution' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'Stretch to resolution' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'Keep original resolution (1:1)' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'ColorDialog {' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'control.setWallpaperLayout' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'control.setVideoSetting' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'QQC2.TabButton { text: "Settings" }' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'function ensureWorkshopFeed()' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'onSelectedTabChanged:' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'function onWorkshopSortsChanged()' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'text: "Steam account"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'root.remoteAction("steam_sign_in")' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'root.remoteStatus("steam_account")' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'control.remoteAvatar' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'remoteActionsChanged' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.hpp
+          grep -F 'remoteStatusChanged' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.hpp
+          grep -F 'integerField(action, 6) != 0' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
+          grep -F 'integerField(action, 7) != 0' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
+          python3 - <<'PY'
+          import pathlib
+
+          source = pathlib.Path("waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml").read_text(encoding="utf-8")
+          workshop = source.index('text: "Search, filter, sort and subscribe to Steam Workshop wallpapers."')
+          display = source.index('placeholderText: "Automatic per-display name"')
+          account = source.index('text: "Sign in with Steam"')
+          if account <= workshop or account <= display:
+              raise SystemExit("Steam login controls must live in Display and service, not Workshop.")
+          print("Verified Workshop auto-feed and Steam account controls in the Display and service tab.")
+          PY
+          grep -F 'control.workshopFilters' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'control.workshopDetails.fields' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'control.setGlobalSetting("master_volume"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'handleRemoteDetails' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
+          grep -F 'appendInteger(body, 4, m_workshopPage);' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
+          grep -F 'onTextEdited: root.libraryFilter = text' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'text: "Clear"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'onClicked: root.libraryFilter = ""' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'placeholderText: "Filter wallpapers…"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'text: "Current display"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'text: "Sign in with Steam"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'text: "Sign out of Steam"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          test "$(grep -Fc 'Layout.preferredHeight: 280' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml)" -eq 2
+          grep -F 'The rendering service runs in the background. The Waywallen GUI is neither installed nor launched.' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          ! grep -F 'indisponível' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'Layout.preferredWidth: 340' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'appendString(body, 1, m_sourceId);' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
+          ! grep -F 'm_pluginId' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
+          ! grep -F 'm_pluginId' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.hpp
+          test "$(grep -Fc 'QQC2.ScrollView {' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml)" -ge 3
+          ! grep -Eq '^[[:space:]]*ScrollView[[:space:]]*[{]' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'QQC2.Popup {' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          ! grep -Eq '^[[:space:]]*Popup[[:space:]]*[{]' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          ! grep -Eq '^[[:space:]]*Popup\\.CloseOn' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'appendInteger(body, 4, 1);' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
+          grep -F 'Workshop' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'property.insert(QStringLiteral("options")' waywallen-display/plugins/qml/WaywallenControl.cpp
+          grep -F 'valueRole: hasOptions ? "value" : ""' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'hasOptions ? String(currentValue) : currentText' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'plugin["Id"] = package_id' distribution/scripts/apply-waywallen-display-integration.sh
+          grep -F 'com.github.catsout.wallpaperEngineKde' waywallen-display/extensions/kde/package/metadata.json

@@ -1,0 +1,777 @@
+name: Build integrated Wallpaper Engine for KDE
+
+on:
+  push:
+    branches:
+      - main
+      - "maintenance/**"
+    paths:
+      - ".github/workflows/build-integrated-bundle.yml"
+      - ".github/workflows/verify-integrated-installer.yml"
+      - "install.sh"
+      - "integrations/waywallen-display/**"
+      - "patches/**"
+      - "scripts/**"
+      - "README.md"
+      - "docs/**"
+  schedule:
+    - cron: "23 */12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: integrated-waywallen-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve:
+    name: Resolve compatible upstream revisions
+    runs-on: ubuntu-24.04
+    outputs:
+      waywallen_sha: ${{ steps.resolve.outputs.waywallen_sha }}
+      waywallen_version: ${{ steps.resolve.outputs.waywallen_version }}
+      display_sha: ${{ steps.resolve.outputs.display_sha }}
+      display_tag: ${{ steps.resolve.outputs.display_tag }}
+      display_version: ${{ steps.resolve.outputs.display_version }}
+      owe_sha: ${{ steps.resolve.outputs.owe_sha }}
+    steps:
+      - name: Resolve latest upstreams and verify OWE compatibility
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import tomllib
+          import urllib.request
+
+          API = "https://api.github.com"
+          HEADERS = {
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "wallpaper-engine-kde-integrated-build",
+              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+          }
+          PINNED_OWE_SHA = "07621bc70b497b362753063d4afe518139806cc4"
+
+          def get_json(path):
+              request = urllib.request.Request(API + path, headers=HEADERS)
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return json.load(response)
+
+          def get_text(url):
+              headers = {"User-Agent": HEADERS["User-Agent"]}
+              request = urllib.request.Request(url, headers=headers)
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return response.read().decode("utf-8")
+
+          def tag_commit(repo, tag):
+              ref = get_json(f"/repos/{repo}/git/ref/tags/{tag}")["object"]
+              while ref["type"] == "tag":
+                  ref = get_json(f"/repos/{repo}/git/tags/{ref['sha']}")["object"]
+              if ref["type"] != "commit":
+                  raise SystemExit(f"{repo} tag {tag} does not resolve to a commit")
+              return ref["sha"]
+
+          waywallen = get_json("/repos/waywallen/waywallen/commits/main")
+          display_release = get_json("/repos/waywallen/waywallen-display/releases/latest")
+          owe = get_json("/repos/waywallen/open-wallpaper-engine/commits/main")
+
+          if owe["sha"] != PINNED_OWE_SHA:
+              raise SystemExit(
+                  "The Open Wallpaper Engine source changed. "
+                  "Review and update this fork's patch before publishing: "
+                  f"expected {PINNED_OWE_SHA}, got {owe['sha']}"
+              )
+
+          waywallen_sha = waywallen["sha"]
+          display_tag = display_release["tag_name"]
+          display_sha = tag_commit("waywallen/waywallen-display", display_tag)
+
+          waywallen_cargo = tomllib.loads(get_text(
+              f"https://raw.githubusercontent.com/waywallen/waywallen/{waywallen_sha}/Cargo.toml"
+          ))
+          if waywallen_cargo.get("package", {}).get("name") != "waywallen":
+              raise SystemExit("The selected Waywallen source is not the expected Rust daemon crate")
+          waywallen_version = waywallen_cargo["package"]["version"]
+
+          display_cargo = get_text(
+              f"https://raw.githubusercontent.com/waywallen/waywallen-display/{display_sha}/Cargo.toml"
+          )
+          display_match = re.search(r'(?m)^version\s*=\s*"([^"]+)"', display_cargo)
+          if not display_match:
+              raise SystemExit("Could not read the waywallen-display package version")
+
+          outputs = {
+              "waywallen_sha": waywallen_sha,
+              "waywallen_version": waywallen_version,
+              "display_sha": display_sha,
+              "display_tag": display_tag,
+              "display_version": display_match.group(1),
+              "owe_sha": owe["sha"],
+          }
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              for key, value in outputs.items():
+                  output.write(f"{key}={value}\n")
+
+          print("Waywallen:", outputs["waywallen_version"], waywallen_sha)
+          print("waywallen-display:", display_tag, display_sha)
+          print("Open Wallpaper Engine:", owe["sha"])
+          PY
+
+  build-waywallen:
+    name: Build native headless Waywallen runtime (${{ matrix.arch }})
+    needs: resolve
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Check out the resolved Waywallen source
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/waywallen
+          ref: ${{ needs.resolve.outputs.waywallen_sha }}
+          path: waywallen
+          fetch-depth: 0
+      - name: Check out this distribution
+        uses: actions/checkout@v4
+        with:
+          path: distribution
+      - name: Check out the matching waywallen-display source
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/waywallen-display
+          ref: ${{ needs.resolve.outputs.display_sha }}
+          path: waywallen-display-src
+          fetch-depth: 0
+      - name: Install native daemon and display build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ca-certificates cmake curl gettext git ninja-build pkg-config \
+            protobuf-compiler libpulse-dev libssl-dev \
+            glslang-tools libegl-dev libgles-dev libgbm-dev libdrm-dev \
+            libvulkan-dev libwayland-dev libwayland-bin wayland-protocols \
+            libxkbcommon-dev libx11-dev x11proto-dev
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --default-toolchain stable --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Compute immutable native Waywallen cache key
+        id: waywallen-cache-key
+        env:
+          CACHE_KEY: waywallen-native-build-v2-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('distribution/.github/workflows/build-integrated-bundle.yml', 'distribution/scripts/build-waywallen-runtime.sh', 'distribution/scripts/apply-waywallen-video-fallback.sh') }}
+        run: printf 'key=%s\n' "$CACHE_KEY" >> "$GITHUB_OUTPUT"
+      - name: Restore native Waywallen build and artifact cache
+        id: waywallen-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            waywallen/target
+            waywallen-display-src/target
+            ~/.cargo/registry
+            ~/.cargo/git
+            cache-output/waywallen
+          key: ${{ steps.waywallen-cache-key.outputs.key }}
+          restore-keys: |
+            waywallen-native-build-v2-${{ runner.os }}-${{ matrix.arch }}-
+            waywallen-native-build-v1-${{ runner.os }}-${{ matrix.arch }}-
+            waywallen-build-v1-${{ runner.os }}-${{ matrix.arch }}-
+            waywallen-${{ runner.os }}-${{ matrix.arch }}-
+      - name: Prepare native runtime output for a rebuild
+        if: steps.waywallen-cache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf cache-output/waywallen
+          mkdir -p cache-output/waywallen
+      - name: Build and package the native headless runtime
+        if: steps.waywallen-cache.outputs.cache-hit != 'true'
+        run: |
+          bash distribution/scripts/build-waywallen-runtime.sh \
+            "$GITHUB_WORKSPACE/waywallen" \
+            "$GITHUB_WORKSPACE/waywallen-display-src" \
+            "$GITHUB_WORKSPACE/cache-output/waywallen" \
+            "${{ matrix.arch }}" \
+            "${{ needs.resolve.outputs.waywallen_version }}"
+      - name: Validate cached or rebuilt native runtime archive
+        run: |
+          shopt -s nullglob
+          archives=(cache-output/waywallen/waywallen-runtime-*.tar.gz)
+          (( ${#archives[@]} == 1 )) || {
+            printf 'Expected exactly one native Waywallen archive; found %s\n' "${#archives[@]}" >&2
+            exit 1
+          }
+          test -s "${archives[0]}"
+          tar -tzf "${archives[0]}" | grep -Fx 'waywallen-runtime/waywallen-launcher'
+          for binary in waywallen waywallen-layer-shell waywallen-x11; do
+            tar -tzf "${archives[0]}" | grep -Fx "waywallen-runtime/bin/$binary"
+          done
+          file "${archives[0]}"
+      - name: Upload native Waywallen runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: waywallen-runtime-${{ matrix.arch }}
+          path: cache-output/waywallen/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - name: Save successful native Waywallen build cache
+        if: steps.waywallen-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            waywallen/target
+            waywallen-display-src/target
+            ~/.cargo/registry
+            ~/.cargo/git
+            cache-output/waywallen
+          key: ${{ steps.waywallen-cache-key.outputs.key }}
+
+  build-owe:
+    name: Build patched Open Wallpaper Engine (${{ matrix.arch }})
+    needs: resolve
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            miniconda_arch: x86_64
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            miniconda_arch: aarch64
+    env:
+      BUILD_TYPE: RelWithDebInfo
+      OWE_CONDA_ENV: owe-plugin
+      OWE_CONDA_PREFIX: ${{ github.workspace }}/open-wallpaper-engine/build/conda-envs/owe-plugin
+      WAYWALLEN_REF: ${{ needs.resolve.outputs.waywallen_sha }}
+      WAYWALLEN_SRC: ${{ github.workspace }}/waywallen-src
+      DIST_DIR: ${{ github.workspace }}/open-wallpaper-engine/dist
+    steps:
+      - name: Check out Open Wallpaper Engine
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/open-wallpaper-engine
+          ref: ${{ needs.resolve.outputs.owe_sha }}
+          path: open-wallpaper-engine
+          fetch-depth: 0
+
+      - name: Check out the exact Waywallen bridge source
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/waywallen
+          ref: ${{ needs.resolve.outputs.waywallen_sha }}
+          path: waywallen-src
+          fetch-depth: 0
+
+      - name: Check out this distribution and its patch
+        uses: actions/checkout@v4
+        with:
+          path: distribution
+
+      - name: Install OWE build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bzip2 ca-certificates curl file git cmake ninja-build \
+            pkg-config glslang-tools libasound2-dev libegl-dev \
+            libexpat1-dev libfontconfig1-dev libgbm-dev libgl1-mesa-dev \
+            libgles-dev libgtk-3-dev libnss3 libpipewire-0.3-dev \
+            libpulse-dev libspa-0.2-dev libxkbcommon-dev libx11-dev \
+            libxrandr-dev liblz4-dev libvulkan-dev libopenal-dev \
+            libjpeg-dev libx11-dev x11proto-dev \
+            libwayland-dev libwayland-bin wayland-protocols patchelf
+
+      - name: Install Miniconda
+        run: |
+          curl -fsSL -o /tmp/miniconda.sh \
+            https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-${{ matrix.miniconda_arch }}.sh
+          bash /tmp/miniconda.sh -b -p "$HOME/miniconda"
+          echo "$HOME/miniconda/bin" >> "$GITHUB_PATH"
+          echo "$HOME/miniconda/condabin" >> "$GITHUB_PATH"
+
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --default-toolchain stable --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Compute immutable OWE cache key
+        id: owe-cache-key
+        env:
+          CACHE_KEY: owe-plugin-build-v3-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.owe_sha }}-${{ needs.resolve.outputs.waywallen_sha }}-${{ hashFiles('distribution/.github/workflows/build-integrated-bundle.yml', 'distribution/scripts/apply-owe-compat.sh', 'distribution/scripts/apply-waywallen-video-fallback.sh', 'distribution/scripts/package-owe-runtime.sh', 'distribution/patches/open-wallpaper-engine/**') }}
+        run: printf 'key=%s\n' "$CACHE_KEY" >> "$GITHUB_OUTPUT"
+      - name: Restore OWE build and artifact cache
+        id: owe-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            open-wallpaper-engine/build/conda-envs/owe-plugin
+            open-wallpaper-engine/build/.cache
+            open-wallpaper-engine/build/release
+            open-wallpaper-engine/build/waywallen-bridge-install
+            open-wallpaper-engine/build/waywallen-plugin-bundle
+            open-wallpaper-engine/build/waywallen-plugin-symbols
+            open-wallpaper-engine/build/waywallen-video-plugin-install
+            open-wallpaper-engine/dist
+            waywallen-src/build/.cache
+            waywallen-src/build/release
+            waywallen-src/target
+            ~/.local/share/lito
+            ~/.local/bin/lito
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ steps.owe-cache-key.outputs.key }}
+          restore-keys: |
+            owe-plugin-build-v3-${{ runner.os }}-${{ matrix.arch }}-
+            owe-plugin-build-v1-${{ runner.os }}-${{ matrix.arch }}-
+            owe-plugin-${{ runner.os }}-${{ matrix.arch }}-
+
+      - name: Install pinned Lito compiler
+        if: steps.owe-cache.outputs.cache-hit != 'true'
+        env:
+          LITO_VERSION: v0.8.17
+          LITO_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          case "$LITO_ARCH" in
+            x86_64)
+              expected_sha256="7ae40f7eb78a67a7775d5bb2dafe24cae540caed6b2649e9b8d6e4a6105af478"
+              ;;
+            aarch64)
+              expected_sha256="c5e8100791258a904c81750dd0d666c7af6413ab74da1f84f7955c4fdf680be4"
+              ;;
+            *)
+              echo "Unsupported Lito architecture: $LITO_ARCH" >&2
+              exit 1
+              ;;
+          esac
+
+          if [[ -x "$HOME/.local/bin/lito" ]] && "$HOME/.local/bin/lito" --version 2>&1 | grep -Fq "$LITO_VERSION"; then
+            echo "LITO_BIN=$HOME/.local/bin/lito" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          archive="lito-$LITO_VERSION-linux-$LITO_ARCH.tar.gz"
+          archive_path="$RUNNER_TEMP/$archive"
+          archive_url="https://github.com/litocpp/lito/releases/download/$LITO_VERSION/$archive"
+          curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 \
+            "$archive_url" --output "$archive_path"
+          printf '%s  %s\n' "$expected_sha256" "$archive_path" | sha256sum --check --status
+
+          install -d "$HOME/.local/bin"
+          tar -xOzf "$archive_path" \
+            "lito-$LITO_VERSION-linux-$LITO_ARCH/bin/lito" \
+            > "$HOME/.local/bin/lito.tmp"
+          test -s "$HOME/.local/bin/lito.tmp"
+          chmod 0755 "$HOME/.local/bin/lito.tmp"
+          mv "$HOME/.local/bin/lito.tmp" "$HOME/.local/bin/lito"
+          echo "LITO_BIN=$HOME/.local/bin/lito" >> "$GITHUB_ENV"
+          "$HOME/.local/bin/lito" --version
+
+      - name: Apply the per-wallpaper Scene compatibility patch
+        if: steps.owe-cache.outputs.cache-hit != 'true'
+        run: |
+          bash distribution/scripts/apply-owe-compat.sh "$GITHUB_WORKSPACE/open-wallpaper-engine"
+          git -C open-wallpaper-engine diff --check
+
+
+      - name: Build OWE against the matching Waywallen bridge
+        if: steps.owe-cache.outputs.cache-hit != 'true'
+        working-directory: open-wallpaper-engine
+        env:
+          LITO_INSTALL_RETRIES: "5"
+        run: bash ./scripts/build_waywallen_plugin.sh
+
+      - name: Bundle the Waywallen video renderer and relocatable shared libraries
+        if: steps.owe-cache.outputs.cache-hit != 'true'
+        run: |
+          bash distribution/scripts/package-owe-runtime.sh \
+            "$GITHUB_WORKSPACE/open-wallpaper-engine" \
+            "$GITHUB_WORKSPACE/waywallen-src"
+
+      - name: Validate cached or rebuilt OWE package
+        run: |
+          shopt -s nullglob
+          packages=(open-wallpaper-engine/dist/open-wallpaper-engine-*-linux-*.zip)
+          (( ${#packages[@]} == 1 )) || {
+            printf 'Expected exactly one OWE package; found %s\n' "${#packages[@]}" >&2
+            exit 1
+          }
+          test -s "${packages[0]}"
+          unzip -t "${packages[0]}" >/dev/null
+          python3 - "${packages[0]}" <<'PY'
+          import sys
+          import zipfile
+
+          required = (
+              "plugin.toml",
+              "bin/owe-scene",
+              "bin/weweb/owe-web",
+              "bundled-plugins/org.waywallen.video/plugin.toml",
+              "bundled-plugins/org.waywallen.video/files.txt",
+              "bundled-plugins/org.waywallen.video/bin/waywallen-video-renderer",
+              "bundled-runtime/lib/libwaywallen-bridge.so",
+              "bundled-runtime/lib/libavcodec.so.61",
+              "bundled-runtime/lib/libavformat.so.61",
+              "bundled-runtime/lib/libavutil.so.59",
+              "bundled-runtime/lib/libswscale.so.8",
+              "bundled-runtime/lib/libswresample.so.5",
+          )
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              names = set(archive.namelist())
+          missing = [name for name in required if name not in names]
+          if missing:
+              raise SystemExit("OWE package is missing required files: " + ", ".join(missing))
+          print("Verified OWE scene/web binaries, Waywallen video plugin, bridge and FFmpeg runtime.")
+          PY
+
+      - name: Upload patched OWE package
+        uses: actions/upload-artifact@v4
+        with:
+          name: owe-plugin-${{ matrix.arch }}
+          path: open-wallpaper-engine/dist/open-wallpaper-engine-*-linux-*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Save successful OWE build cache
+        if: steps.owe-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            open-wallpaper-engine/build/conda-envs/owe-plugin
+            open-wallpaper-engine/build/.cache
+            open-wallpaper-engine/build/release
+            open-wallpaper-engine/build/waywallen-bridge-install
+            open-wallpaper-engine/build/waywallen-plugin-bundle
+            open-wallpaper-engine/build/waywallen-plugin-symbols
+            open-wallpaper-engine/build/waywallen-video-plugin-install
+            open-wallpaper-engine/dist
+            waywallen-src/build/.cache
+            waywallen-src/build/release
+            waywallen-src/target
+            ~/.local/share/lito
+            ~/.local/bin/lito
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ steps.owe-cache-key.outputs.key }}
+
+  build-display:
+    name: Build integrated KDE wallpaper package (${{ matrix.arch }})
+    needs: resolve
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Check out the selected waywallen-display source
+        uses: actions/checkout@v4
+        with:
+          repository: waywallen/waywallen-display
+          ref: ${{ needs.resolve.outputs.display_sha }}
+          path: waywallen-display
+          fetch-depth: 0
+
+      - name: Check out this distribution
+        uses: actions/checkout@v4
+        with:
+          path: distribution
+
+      - name: Install KDE and Qt build prerequisites
+        run: |
+          # Microsoft’s optional runner feed is not used by this build and can fail independently.
+          for source_file in /etc/apt/sources.list.d/*; do
+            if [[ -f "$source_file" ]] && grep -q "packages.microsoft.com" "$source_file"; then
+              sudo rm -f "$source_file"
+            fi
+          done
+
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake gettext ninja-build g++ pkg-config \
+            qt6-base-dev qt6-declarative-dev qt6-websockets-dev \
+            libegl-dev libgles-dev libgbm-dev libdrm-dev libvulkan-dev
+
+      - name: Compute immutable KDE package cache key
+        id: display-cache-key
+        env:
+          CACHE_KEY: waywallen-kde-build-v2-${{ runner.os }}-${{ matrix.arch }}-${{ needs.resolve.outputs.display_sha }}-${{ hashFiles('distribution/.github/workflows/build-integrated-bundle.yml', 'distribution/integrations/waywallen-display/**', 'distribution/scripts/apply-waywallen-display-integration.sh') }}
+        run: printf 'key=%s\n' "$CACHE_KEY" >> "$GITHUB_OUTPUT"
+      - name: Restore KDE package build cache
+        id: display-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: waywallen-display/build
+          key: ${{ steps.display-cache-key.outputs.key }}
+          restore-keys: |
+            waywallen-kde-build-v2-${{ runner.os }}-${{ matrix.arch }}-
+            waywallen-kde-build-v1-${{ runner.os }}-${{ matrix.arch }}-
+
+      - name: Add the Wallpaper Engine control panel to the KDE package
+        if: steps.display-cache.outputs.cache-hit != 'true'
+        run: |
+          bash distribution/scripts/apply-waywallen-display-integration.sh "$GITHUB_WORKSPACE/waywallen-display"
+          git -C waywallen-display diff --check
+
+      - name: Build the self-contained KDE wallpaper package
+        if: steps.display-cache.outputs.cache-hit != 'true'
+        working-directory: waywallen-display
+        run: bash ./scripts/build_kde_embed.sh
+
+      - name: Verify the package contains the integrated Plasma UI
+        working-directory: waywallen-display
+        run: |
+          set -euo pipefail
+          package="$(find build -maxdepth 1 -type f -name 'waywallen-kde-*.zip' -print -quit)"
+          test -n "$package"
+
+          ui_root="com.github.catsout.wallpaperEngineKde/contents/ui"
+          entries="$(unzip -Z1 "$package")"
+          config="$(unzip -p "$package" "$ui_root/config.qml")"
+          content="$(unzip -p "$package" "$ui_root/WaywallenConfigurationContent.qml")"
+          module="$(unzip -p "$package" "$ui_root/Plugin/WaywallenDisplayEmbed/qmldir")"
+
+          grep -Fxq "$ui_root/config.qml" <<< "$entries"
+          grep -Fxq "$ui_root/WaywallenConfigurationContent.qml" <<< "$entries"
+          grep -Fxq "$ui_root/Plugin/WaywallenDisplayEmbed/libwaywallen-display-qml.so" <<< "$entries"
+          grep -Fq 'contentLoader.sourceComponent = root.contentComponent' <<< "$config"
+          grep -Fq 'property string loadError' <<< "$config"
+          grep -Fq 'root.reportLoadError(root.contentComponent.errorString())' <<< "$config"
+          grep -Fq 'WW.WaywallenControl' <<< "$content"
+          grep -Fq 'QQC2.TabButton { text: "Workshop" }' <<< "$content"
+          grep -Fq 'QQC2.Popup {' <<< "$content"
+          grep -Fq 'QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside' <<< "$content"
+          ! grep -Eq '^[[:space:]]*Popup[[:space:]]*[{]' <<< "$content"
+          ! grep -Eq '^[[:space:]]*Popup\\.CloseOn' <<< "$content"
+          grep -Fq 'module Waywallen.DisplayEmbed' <<< "$module"
+
+      - name: Upload integrated KDE package
+        uses: actions/upload-artifact@v4
+        with:
+          name: waywallen-kde-${{ matrix.arch }}
+          path: waywallen-display/build/waywallen-kde-*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Save successful KDE package build cache
+        if: steps.display-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: waywallen-display/build
+          key: ${{ steps.display-cache-key.outputs.key }}
+
+  package:
+    name: Publish three independent components (${{ matrix.arch }})
+    needs: [resolve, build-waywallen, build-owe, build-display]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - name: Download the Waywallen runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: waywallen-runtime-${{ matrix.arch }}
+          path: components/waywallen
+
+      - name: Download the patched OWE plugin
+        uses: actions/download-artifact@v4
+        with:
+          name: owe-plugin-${{ matrix.arch }}
+          path: components/owe
+
+      - name: Download the KDE Plasma package
+        uses: actions/download-artifact@v4
+        with:
+          name: waywallen-kde-${{ matrix.arch }}
+          path: components/kde
+
+      - name: Calculate hashes and write the installer manifest
+        env:
+          ARCH: ${{ matrix.arch }}
+          WAYWALLEN_SHA: ${{ needs.resolve.outputs.waywallen_sha }}
+          WAYWALLEN_VERSION: ${{ needs.resolve.outputs.waywallen_version }}
+          DISPLAY_SHA: ${{ needs.resolve.outputs.display_sha }}
+          DISPLAY_TAG: ${{ needs.resolve.outputs.display_tag }}
+          DISPLAY_VERSION: ${{ needs.resolve.outputs.display_version }}
+          OWE_SHA: ${{ needs.resolve.outputs.owe_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          waywallen_archive="$(find components/waywallen -maxdepth 1 -type f -name 'waywallen-runtime-*.tar.gz' -print -quit)"
+          owe_zip="$(find components/owe -maxdepth 1 -type f -name 'open-wallpaper-engine-*.zip' -print -quit)"
+          kde_zip="$(find components/kde -maxdepth 1 -type f -name 'waywallen-kde-*.zip' -print -quit)"
+          [[ -n "$waywallen_archive" && -f "$waywallen_archive" ]]
+          [[ -n "$owe_zip" && -f "$owe_zip" ]]
+          [[ -n "$kde_zip" && -f "$kde_zip" ]]
+
+          cp "$waywallen_archive" release/
+          cp "$owe_zip" release/
+          cp "$kde_zip" release/
+
+          export WAYWALLEN_NAME="$(basename "$waywallen_archive")"
+          export OWE_NAME="$(basename "$owe_zip")"
+          export KDE_NAME="$(basename "$kde_zip")"
+
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import tomllib
+          import zipfile
+
+          release = pathlib.Path("release")
+          names = {
+              "waywallen": os.environ["WAYWALLEN_NAME"],
+              "waywallen_display": os.environ["KDE_NAME"],
+              "open_wallpaper_engine": os.environ["OWE_NAME"],
+          }
+
+          def sha256(path):
+              digest = hashlib.sha256()
+              with open(path, "rb") as file:
+                  for block in iter(lambda: file.read(1024 * 1024), b""):
+                      digest.update(block)
+              return digest.hexdigest()
+
+          with zipfile.ZipFile(release / names["open_wallpaper_engine"]) as archive:
+              manifest_name = next(
+                  (name for name in archive.namelist()
+                   if name == "plugin.toml"),
+                  None,
+              )
+              if manifest_name is None:
+                  raise SystemExit("OWE archive is missing plugin.toml")
+              owe_manifest = tomllib.loads(archive.read(manifest_name).decode("utf-8"))
+
+          plugin = owe_manifest.get("plugin", {})
+          if plugin.get("id") != "org.waywallen.open-wallpaper-engine":
+              raise SystemExit("Unexpected Open Wallpaper Engine plugin ID")
+
+          video_manifest_path = "bundled-plugins/org.waywallen.video/plugin.toml"
+          with zipfile.ZipFile(release / names["open_wallpaper_engine"]) as archive:
+              video_manifest = tomllib.loads(archive.read(video_manifest_path).decode("utf-8"))
+          if video_manifest.get("plugin", {}).get("id") != "org.waywallen.video":
+              raise SystemExit("Unexpected bundled Waywallen video plugin ID")
+
+          components = {}
+          for key, artifact in names.items():
+              components[key] = {
+                  "artifact": artifact,
+                  "sha256": sha256(release / artifact),
+              }
+
+          components["waywallen"].update({
+              "version": os.environ["WAYWALLEN_VERSION"],
+              "commit": os.environ["WAYWALLEN_SHA"],
+          })
+          components["waywallen_display"].update({
+              "version": os.environ["DISPLAY_VERSION"],
+              "release": os.environ["DISPLAY_TAG"],
+              "commit": os.environ["DISPLAY_SHA"],
+              "embedded_control_ui": True,
+          })
+          components["open_wallpaper_engine"].update({
+              "version": plugin.get("version", "unknown"),
+              "commit": os.environ["OWE_SHA"],
+              "compatibility_patch": "preserve-legacy-scene-controls",
+          })
+
+          manifest = {
+              "format": 2,
+              "release_tag": "integrated-nightly",
+              "architecture": os.environ["ARCH"],
+              "components": components,
+          }
+          path = release / f"integrated-waywallen-manifest-{os.environ['ARCH']}.json"
+          path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          print(path)
+          PY
+
+      - name: Upload the three packages and manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-files-${{ matrix.arch }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish independent downloads for the installer
+    needs: [resolve, package]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out this distribution
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download both architectures
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-files-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Update rolling integrated release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAYWALLEN_VERSION: ${{ needs.resolve.outputs.waywallen_version }}
+          WAYWALLEN_SHA: ${{ needs.resolve.outputs.waywallen_sha }}
+          DISPLAY_TAG: ${{ needs.resolve.outputs.display_tag }}
+          DISPLAY_SHA: ${{ needs.resolve.outputs.display_sha }}
+          OWE_SHA: ${{ needs.resolve.outputs.owe_sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f integrated-nightly "$GITHUB_SHA"
+          git push --force origin refs/tags/integrated-nightly
+
+          notes="$RUNNER_TEMP/integrated-release-notes.md"
+          cat > "$notes" <<EOF
+          Integrated KDE Plasma wallpaper distribution.
+
+          The installer downloads and installs these three separate assets:
+          - Waywallen $WAYWALLEN_VERSION ($WAYWALLEN_SHA) — native Rust daemon and display backends; no AppImage, GUI or tray.
+          - waywallen-display $DISPLAY_TAG ($DISPLAY_SHA) — KDE Plasma wallpaper package with the integrated configuration UI.
+          - Open Wallpaper Engine ($OWE_SHA) — prebuilt Workshop/scene plugin with this fork's legacy controls.
+
+          Separate x86_64 and aarch64 assets are accompanied by SHA-256 manifests.
+          EOF
+
+          if gh release view integrated-nightly --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit integrated-nightly \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Wallpaper Engine for KDE — integrated nightly" \
+              --notes-file "$notes" \
+              --prerelease
+          else
+            gh release create integrated-nightly \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Wallpaper Engine for KDE — integrated nightly" \
+              --notes-file "$notes" \
+              --prerelease
+          fi
+
+          gh release upload integrated-nightly release-assets/* \
+            --repo "$GITHUB_REPOSITORY" --clobber
