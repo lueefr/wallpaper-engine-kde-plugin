@@ -23,6 +23,7 @@ ColumnLayout {
     }
 
     property int selectedTab: 0
+    property bool workshopAutoLoadPending: false
     property string workshopSortKey: ""
     property var workshopTagSelection: ({})
     property var workshopFilterExclusions: ({})
@@ -43,6 +44,13 @@ ColumnLayout {
     }
 
     signal configurationChanged()
+
+    onSelectedTabChanged: {
+        if (selectedTab === 1) {
+            root.workshopAutoLoadPending = true;
+            Qt.callLater(root.ensureWorkshopFeed);
+        }
+    }
 
     WW.WaywallenControl {
         id: control
@@ -113,8 +121,29 @@ ColumnLayout {
 
     function searchWorkshop(append) {
         const tags = root.workshopSelectedTags();
-        control.searchWorkshop(workshopQuery.text, root.workshopSortKey,
+        const sorts = control.workshopSorts || [];
+        const sortKey = root.workshopSortKey ||
+                        (sorts.length > 0 ? String(sorts[0].key) : "");
+        if (sortKey.length > 0) root.workshopSortKey = sortKey;
+        control.searchWorkshop(workshopQuery.text, sortKey,
                                tags.required, tags.excluded, ({}), append);
+    }
+
+    function ensureWorkshopFeed() {
+        if (!root.workshopAutoLoadPending || root.selectedTab !== 1) return;
+        if (!control.connected || control.busy || (control.workshopSorts || []).length === 0) return;
+        root.workshopAutoLoadPending = false;
+        root.searchWorkshop(false);
+    }
+
+    function remoteAction(id) {
+        const actions = control.remoteActions || ({});
+        return actions[id] || ({});
+    }
+
+    function remoteStatus(id) {
+        const statuses = control.remoteStatus || ({});
+        return statuses[id] || ({});
     }
 
     function videoSettingValue(key) {
@@ -171,6 +200,25 @@ ColumnLayout {
     Component.onCompleted: {
         root._probeModule();
         control.connectToDaemon();
+    }
+
+    Connections {
+        target: control
+
+        function onConnectedChanged() {
+            if (control.connected && root.selectedTab === 1) {
+                root.workshopAutoLoadPending = true;
+                Qt.callLater(root.ensureWorkshopFeed);
+            }
+        }
+
+        function onWorkshopSortsChanged() {
+            Qt.callLater(root.ensureWorkshopFeed);
+        }
+
+        function onBusyChanged() {
+            if (!control.busy) Qt.callLater(root.ensureWorkshopFeed);
+        }
     }
 
     QQC2.TabBar {
@@ -748,51 +796,6 @@ ColumnLayout {
             }
             RowLayout {
                 Layout.fillWidth: true
-                QQC2.Button {
-                    text: "Sign in with Steam"
-                    enabled: control.connected && !control.busy
-                    onClicked: control.beginSteamLogin()
-                }
-                QQC2.Button {
-                    text: "Sign out of Steam"
-                    enabled: control.connected && !control.busy
-                    onClicked: control.signOutSteam()
-                }
-                QQC2.Button {
-                    text: "Cancel"
-                    visible: control.qrImage.length > 0
-                    onClicked: control.cancelSteamLogin()
-                }
-                Item { Layout.fillWidth: true }
-                QQC2.Label { text: control.workshopItems.length + " results"; opacity: 0.7 }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                visible: control.qrImage.length > 0
-                spacing: Kirigami.Units.largeSpacing
-                Image {
-                    Layout.preferredWidth: 112
-                    Layout.preferredHeight: 112
-                    source: control.qrImage
-                    fillMode: Image.PreserveAspectFit
-                }
-                QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: control.loginStatus }
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                visible: control.qrImage.length === 0 && control.loginStatus.length > 0
-                text: control.loginStatus
-                wrapMode: Text.Wrap
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                opacity: 0.7
-                text: "Subscriptions are handled by Steam. Keep the Steam desktop client running so it can download subscribed items."
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: Kirigami.Units.largeSpacing
                 GridView {
@@ -1239,6 +1242,98 @@ ColumnLayout {
                     placeholderText: "Automatic per-display name"
                     onTextChanged: host.cfg_DisplayName = text
                 }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    text: "Steam account"
+                    font.bold: true
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.largeSpacing
+                    Image {
+                        Layout.preferredWidth: 64
+                        Layout.preferredHeight: 64
+                        visible: control.remoteAvatar.length > 0
+                        source: control.remoteAvatar
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: true
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: String(root.remoteStatus("steam_account").value || "").length > 0
+                            text: String(root.remoteStatus("steam_account").value || "")
+                            wrapMode: Text.Wrap
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: control.remoteAvatar.length === 0 &&
+                                     String(root.remoteStatus("steam_account").value || "").length === 0 &&
+                                     control.loginStatus.length === 0
+                            text: "Not signed in"
+                            opacity: 0.7
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: control.loginStatus.length > 0
+                            text: control.loginStatus
+                            wrapMode: Text.Wrap
+                            opacity: 0.8
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    QQC2.Button {
+                        text: String(root.remoteAction("steam_sign_in").label || "Sign in with Steam")
+                        visible: control.qrImage.length === 0 &&
+                                 (root.remoteAction("steam_sign_in").visible === undefined ||
+                                  Boolean(root.remoteAction("steam_sign_in").visible))
+                        enabled: control.connected && !control.busy &&
+                                 (root.remoteAction("steam_sign_in").enabled === undefined ||
+                                  Boolean(root.remoteAction("steam_sign_in").enabled))
+                        onClicked: control.beginSteamLogin()
+                    }
+                    QQC2.Button {
+                        text: String(root.remoteAction("steam_sign_out").label || "Sign out")
+                        visible: control.qrImage.length === 0 &&
+                                 Boolean(root.remoteAction("steam_sign_out").visible)
+                        enabled: control.connected && !control.busy &&
+                                 Boolean(root.remoteAction("steam_sign_out").enabled)
+                        onClicked: control.signOutSteam()
+                    }
+                    QQC2.Button {
+                        text: "Cancel"
+                        visible: control.qrImage.length > 0
+                        onClicked: control.cancelSteamLogin()
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: control.qrImage.length > 0
+                    spacing: Kirigami.Units.largeSpacing
+                    Image {
+                        Layout.preferredWidth: 112
+                        Layout.preferredHeight: 112
+                        source: control.qrImage
+                        fillMode: Image.PreserveAspectFit
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: control.loginStatus
+                    }
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    opacity: 0.7
+                    text: "Steam handles Workshop subscriptions and downloads them through the Steam desktop client."
+                }
+                Kirigami.Separator { Layout.fillWidth: true }
+
                 QQC2.CheckBox {
                     text: "Show display diagnostics"
                     checked: host.cfg_ShowDiagnostics
@@ -1272,7 +1367,7 @@ ColumnLayout {
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: "The rendering service runs in the background. The Waywallen GUI is neither installed nor launched."
+                    text: "The Waywallen rendering service runs in the background and is managed directly by this Plasma integration."
                     opacity: 0.75
                 }
 
