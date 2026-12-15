@@ -241,6 +241,9 @@ jobs:
           grep -F 'libwaywallen-bridge.so' distribution/scripts/package-owe-runtime.sh
           grep -F 'libavcodec.so.61' distribution/scripts/package-owe-runtime.sh
           grep -F 'wavsen.git#e234ef5c9d2c36aff01260291564680eebea5126' distribution/scripts/apply-waywallen-video-fallback.sh
+          ! grep -F -- '--no-config' distribution/scripts/package-owe-runtime.sh
+          grep -F '"$LITO_BIN" -C "$WAYWALLEN_SRC" install' distribution/scripts/package-owe-runtime.sh
+          grep -F 'path = "vendor/wavsen"' distribution/scripts/apply-waywallen-video-fallback.sh
           python3 - <<'PY'
           import pathlib
 
