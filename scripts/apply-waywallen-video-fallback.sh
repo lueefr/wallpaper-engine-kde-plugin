@@ -217,7 +217,7 @@ if source.count("fallback_vaapi_to_software(") != 3:
 
 path.write_text(source, encoding="utf-8")
 print("Applied runtime VA-API DRM PRIME to software-decoder fallback.")
-PYPY
+PY
 
 python3 - "$repo_dir/lito.lock" <<'PY'
 import pathlib
