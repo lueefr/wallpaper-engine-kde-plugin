@@ -40,10 +40,11 @@ The Plasma package reuses the existing provider ID, `com.github.catsout.wallpape
 
 ## KDE Plasma interface
 
-The wallpaper provider's configuration page has three main areas:
+The wallpaper provider's configuration page has four main areas:
 
 - **Library:** local wallpapers, previews, wallpaper type and canvas, target display selection, an apply action, and controls for the selected wallpaper.
 - **Workshop:** item search, Steam QR-code login, sign-out, and wallpaper subscriptions.
+- **Settings:** playback, audio, system integration, service options, and shared video renderer settings.
 - **Display and service:** detected displays, display names and diagnostics, mouse input forwarding, and backend connection status.
 
 There is no need to open a Waywallen window to select a wallpaper or change its properties. The page communicates with the daemon through its local control protocol and uses the QML module embedded in the Plasma package.
