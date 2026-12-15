@@ -85,7 +85,9 @@ import sys
 
 path = pathlib.Path(sys.argv[1])
 source = path.read_text(encoding="utf-8")
-old = """    auto  pixels  = owner.unwrap_unchecked();
+old = """    auto owner = rstd::sync::Arc<image::Pixels>::try_make(memory.unwrap_unchecked());
+    if (owner.is_err()) return AVERROR(ENOMEM);
+    auto  pixels  = owner.unwrap_unchecked();
     auto* data    = pixels->data_mut();
     auto  raw     = rstd::move(pixels).into_raw();"""
 new = """    auto  pixels  = memory.unwrap_unchecked();
