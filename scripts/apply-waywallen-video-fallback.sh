@@ -106,7 +106,7 @@ else:
     )
 PY
 
-    printf '%s\\n' "$WAVSEN_COMMIT" > "$work_dir/source/.waywallen-patched-revision"
+    printf '%s\n' "$WAVSEN_COMMIT" > "$work_dir/source/.waywallen-patched-revision"
     rm -rf "$WAVSEN_DIR"
     mv "$work_dir/source" "$WAVSEN_DIR"
     rm -rf "$work_dir"
@@ -123,15 +123,15 @@ entry = 'path = "vendor/wavsen"'
 source = path.read_text(encoding="utf-8") if path.exists() else ""
 
 if header in source:
-    section = source.split(header, 1)[1].split("\\n[", 1)[0]
+    section = source.split(header, 1)[1].split("\n[", 1)[0]
     if entry not in section:
         raise SystemExit(
             "The existing wavsen Lito patch section conflicts with vendor/wavsen."
         )
 else:
     path.parent.mkdir(parents=True, exist_ok=True)
-    suffix = "" if not source or source.endswith("\\n") else "\\n"
-    source += suffix + header + "\\n" + entry + "\\n"
+    suffix = "" if not source or source.endswith("\n") else "\\n"
+    source += suffix + header + "\n" + entry + "\n"
     path.write_text(source, encoding="utf-8")
     print("Configured the pinned local wavsen source override.")
 PY
