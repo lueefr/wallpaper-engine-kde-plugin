@@ -50,7 +50,6 @@ mkdir -p "$VIDEO_INSTALL_DIR"
 printf '\n==> Building the official Waywallen video renderer\n'
 "$LITO_BIN" -C "$WAYWALLEN_SRC" install \
     -p waywallen-video-plugin \
-    --no-config \
     --profile "$LITO_PROFILE" \
     --prefix "$VIDEO_INSTALL_DIR" \
     --config "tools.pkg-config.executable=\"/usr/bin/pkg-config\"" \
