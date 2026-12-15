@@ -130,7 +130,7 @@ if header in source:
         )
 else:
     path.parent.mkdir(parents=True, exist_ok=True)
-    suffix = "" if not source or source.endswith("\n") else "\\n"
+    suffix = "" if not source or source.endswith("\n") else "\n"
     source += suffix + header + "\n" + entry + "\n"
     path.write_text(source, encoding="utf-8")
     print("Configured the pinned local wavsen source override.")
