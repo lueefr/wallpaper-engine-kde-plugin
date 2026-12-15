@@ -211,6 +211,11 @@ jobs:
           git -C waywallen diff --check
           grep -F 'result.status = 3;' waywallen/plugins/org.waywallen.video/src/entry.cpp
           grep -F 'hypengw/wavsen.git#e234ef5c9d2c36aff01260291564680eebea5126' waywallen/lito.lock
+          test -f waywallen/vendor/wavsen/lito.toml
+          grep -F 'auto* data    = pixels.data_mut();' waywallen/vendor/wavsen/src/ffi/ffmpeg/image.cppm
+          grep -F '[patch."https://github.com/hypengw/wavsen.git"]' waywallen/.lito/config.toml
+          grep -F 'path = "vendor/wavsen"' waywallen/.lito/config.toml
+          ! grep -F 'pixels->data_mut()' waywallen/vendor/wavsen/src/ffi/ffmpeg/image.cppm
 
       - name: Apply the OWE legacy Scene controls
         run: |
