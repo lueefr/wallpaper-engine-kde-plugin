@@ -1417,6 +1417,11 @@ void WaywallenControl::handleQrLoginProgress(const QByteArray& payload) {
         m_loginStatus = displayValue.isEmpty()
                             ? tr("Steam login completed.")
                             : tr("Connected to Steam as %1").arg(displayValue);
+        m_loginSessionId.clear();
+        if (!m_qrImage.isEmpty()) {
+            m_qrImage.clear();
+            emit qrImageChanged();
+        }
     } else if (state == 6) {
         m_loginStatus = tr("Steam QR login expired. Start again.");
     } else if (state == 7) {
