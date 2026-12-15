@@ -6,6 +6,7 @@ on:
       - ".github/workflows/verify-owe-patch.yml"
       - "patches/open-wallpaper-engine/**"
       - "scripts/apply-owe-compat.sh"
+      - "scripts/apply-waywallen-video-fallback.sh"
   push:
     branches:
       - main
