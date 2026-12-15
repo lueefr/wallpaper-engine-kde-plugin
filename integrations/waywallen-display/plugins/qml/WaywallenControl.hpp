@@ -31,6 +31,9 @@ class WaywallenControl : public QObject {
     Q_PROPERTY(QVariantList videoSettings READ videoSettings NOTIFY videoSettingsChanged)
     Q_PROPERTY(QString qrImage READ qrImage NOTIFY qrImageChanged)
     Q_PROPERTY(QString loginStatus READ loginStatus NOTIFY loginStatusChanged)
+    Q_PROPERTY(QVariantMap remoteActions READ remoteActions NOTIFY remoteActionsChanged)
+    Q_PROPERTY(QVariantMap remoteStatus READ remoteStatus NOTIFY remoteStatusChanged)
+    Q_PROPERTY(QString remoteAvatar READ remoteAvatar NOTIFY remoteAvatarChanged)
 
 public:
     explicit WaywallenControl(QObject* parent = nullptr);
@@ -51,6 +54,9 @@ public:
     QVariantList videoSettings() const { return m_videoSettings; }
     QString qrImage() const { return m_qrImage; }
     QString loginStatus() const { return m_loginStatus; }
+    QVariantMap remoteActions() const { return m_remoteActions; }
+    QVariantMap remoteStatus() const { return m_remoteStatus; }
+    QString remoteAvatar() const { return m_remoteAvatar; }
 
     Q_INVOKABLE void connectToDaemon();
     Q_INVOKABLE void refresh();
@@ -100,6 +106,9 @@ signals:
     void videoSettingsChanged();
     void qrImageChanged();
     void loginStatusChanged();
+    void remoteActionsChanged();
+    void remoteStatusChanged();
+    void remoteAvatarChanged();
 
 private slots:
     void onConnected();
@@ -169,6 +178,9 @@ private:
     QString m_loginSessionId;
     QString m_qrImage;
     QString m_loginStatus;
+    QVariantMap m_remoteActions;
+    QVariantMap m_remoteStatus;
+    QString m_remoteAvatar;
     QString m_selectedWorkshopId;
     quint32 m_workshopPage { 1 };
     bool m_workshopAppend {};
