@@ -1250,6 +1250,11 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Kirigami.Units.largeSpacing
+                    visible: control.remoteAvatar.length > 0 ||
+                             String(root.remoteStatus("steam_account").value || "").length > 0 ||
+                             (control.loginStatus.length > 0 &&
+                              !control.loginStatus.startsWith("Connected to Steam") &&
+                              control.loginStatus !== "Steam login completed.")
                     Image {
                         Layout.preferredWidth: 64
                         Layout.preferredHeight: 64
@@ -1269,15 +1274,9 @@ ColumnLayout {
                         }
                         QQC2.Label {
                             Layout.fillWidth: true
-                            visible: control.remoteAvatar.length === 0 &&
-                                     String(root.remoteStatus("steam_account").value || "").length === 0 &&
-                                     control.loginStatus.length === 0
-                            text: "Not signed in"
-                            opacity: 0.7
-                        }
-                        QQC2.Label {
-                            Layout.fillWidth: true
-                            visible: control.loginStatus.length > 0
+                            visible: control.loginStatus.length > 0 &&
+                                     !control.loginStatus.startsWith("Connected to Steam") &&
+                                     control.loginStatus !== "Steam login completed."
                             text: control.loginStatus
                             wrapMode: Text.Wrap
                             opacity: 0.8
