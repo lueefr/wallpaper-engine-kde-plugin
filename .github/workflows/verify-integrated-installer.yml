@@ -380,7 +380,7 @@ jobs:
           source = pathlib.Path("waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml").read_text(encoding="utf-8")
           workshop = source.index('text: "Search, filter, sort and subscribe to Steam Workshop wallpapers."')
           display = source.index('placeholderText: "Automatic per-display name"')
-          account = source.index('text: String(root.remoteAction("steam_sign_in").label || "Sign in with Steam")')
+          account = source.index('text: "Sign in with Steam"')
           if account <= workshop or account <= display:
               raise SystemExit("Steam login controls must live in Display and service, not Workshop.")
           print("Verified Workshop auto-feed and Steam account controls in the Display and service tab.")
@@ -393,6 +393,12 @@ jobs:
           grep -F 'onTextEdited: root.libraryFilter = text' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'text: "Clear"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'onClicked: root.libraryFilter = ""' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'placeholderText: "Filter wallpapers…"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'text: "Current display"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'text: "Sign in with Steam"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'text: "Sign out of Steam"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          test "$(grep -Fc 'Layout.preferredHeight: 280' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml)" -eq 2
+          grep -F 'The rendering service runs in the background. The Waywallen GUI is neither installed nor launched.' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           ! grep -F 'indisponível' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'Layout.preferredWidth: 340' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'appendString(body, 1, m_sourceId);' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
