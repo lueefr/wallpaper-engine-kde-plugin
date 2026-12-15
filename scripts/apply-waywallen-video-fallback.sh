@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 fail() {
-    printf 'Could not patch Waywallen VA-API render-target fallback: %s\\n' "$*" >&2
+    printf 'Could not patch Waywallen video compatibility: %s\\n' "$*" >&2
     exit 1
 }
 
@@ -45,5 +45,28 @@ else:
     )
 PY
 
+python3 - "$repo_dir/lito.lock" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+source = path.read_text(encoding="utf-8")
+old = "source = \"git+https://github.com/hypengw/wavsen.git#399340ecfd0dec5e91d7d80b0f73952e8ed5c477\""
+new = "source = \"git+https://github.com/hypengw/wavsen.git#e234ef5c9d2c36aff01260291564680eebea5126\""
+
+if new in source:
+    print("Polaris VA-API software-decoder fallback pin is already applied.")
+elif source.count(old) == 1:
+    path.write_text(source.replace(old, new, 1), encoding="utf-8")
+    print("Pinned wavsen to the merged Polaris VA-API fallback.")
+else:
+    raise SystemExit(
+        "Unsupported Waywallen wavsen lock entry: expected the pinned upstream "
+        "revision 399340ecfd0dec5e91d7d80b0f73952e8ed5c477. Review the lockfile before building."
+    )
+PY
+
 grep -Fq 'result.status = 3;' "$repo_dir/plugins/org.waywallen.video/src/entry.cpp" \
     || fail "format-incompatibility status was not applied"
+grep -Fq 'hypengw/wavsen.git#e234ef5c9d2c36aff01260291564680eebea5126' "$repo_dir/lito.lock" \
+    || fail "Polaris VA-API software-decoder fallback was not pinned"
