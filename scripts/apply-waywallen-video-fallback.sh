@@ -209,7 +209,8 @@ if source.count(old_runtime_error) != 1:
     raise SystemExit("Unsupported streaming conversion error branch.")
 source = source.replace(old_runtime_error, new_runtime_error, 1)
 
-if "result.status = 3;" in apply_block:
+conversion_branch = apply_block[apply_block.index("auto converted = convert_retained"):]
+if "result.status = 3;" in conversion_branch:
     raise SystemExit("VA-API conversion failures must not be marked as allocation-scheme rejection.")
 if source.count("fallback_vaapi_to_software(") != 3:
     raise SystemExit("Expected one fallback helper and two guarded call sites.")
