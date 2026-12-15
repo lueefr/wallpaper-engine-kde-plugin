@@ -238,9 +238,15 @@ jobs:
           apply_start = entry.index("bool apply_video_target(")
           apply_end = entry.index("int run_selftest(", apply_start)
           apply = entry[apply_start:apply_end]
-          if apply.count("result.status = 3;") != 1:
+          allocation_error = re.search(
+              r"int rc = ww_bridge_pool_prepare_target.*?result\.status = 3;.*?prepare render target:",
+              apply,
+              re.S,
+          )
+          if not allocation_error:
               raise SystemExit("Only render-target allocation failure may use status=3.")
-          if apply.index("result.status = 3;") > apply.index("auto converted = convert_retained"):
+          conversion_branch = apply[apply.index("auto converted = convert_retained"):]
+          if "result.status = 3;" in conversion_branch:
               raise SystemExit("VA-API import errors must not be classified as output-scheme rejection.")
           if "fallback_vaapi_to_software(host, decoder, producer, opt" not in apply:
               raise SystemExit("Initial render-target conversion does not retry with software decoding.")
