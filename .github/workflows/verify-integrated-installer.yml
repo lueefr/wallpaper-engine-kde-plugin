@@ -210,6 +210,7 @@ jobs:
           bash distribution/scripts/apply-waywallen-video-fallback.sh "$GITHUB_WORKSPACE/waywallen"
           git -C waywallen diff --check
           grep -F 'result.status = 3;' waywallen/plugins/org.waywallen.video/src/entry.cpp
+          grep -F 'hypengw/wavsen.git#e234ef5c9d2c36aff01260291564680eebea5126' waywallen/lito.lock
 
       - name: Apply the OWE legacy Scene controls
         run: |
@@ -234,6 +235,7 @@ jobs:
           grep -F 'waywallen-video-plugin' distribution/scripts/package-owe-runtime.sh
           grep -F 'libwaywallen-bridge.so' distribution/scripts/package-owe-runtime.sh
           grep -F 'libavcodec.so.61' distribution/scripts/package-owe-runtime.sh
+          grep -F 'wavsen.git#e234ef5c9d2c36aff01260291564680eebea5126' distribution/scripts/apply-waywallen-video-fallback.sh
           python3 - <<'PY'
           import pathlib
 
@@ -296,6 +298,28 @@ jobs:
           grep -F 'control.setWallpaperLayout' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'control.setVideoSetting' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'QQC2.TabButton { text: "Settings" }' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'function ensureWorkshopFeed()' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'onSelectedTabChanged:' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'function onWorkshopSortsChanged()' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'text: "Steam account"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'root.remoteAction("steam_sign_in")' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'root.remoteStatus("steam_account")' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'control.remoteAvatar' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
+          grep -F 'remoteActionsChanged' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.hpp
+          grep -F 'remoteStatusChanged' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.hpp
+          grep -F 'integerField(action, 6) != 0' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
+          grep -F 'integerField(action, 7) != 0' distribution/integrations/waywallen-display/plugins/qml/WaywallenControl.cpp
+          python3 - <<'PY'
+          import pathlib
+
+          source = pathlib.Path("waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml").read_text(encoding="utf-8")
+          workshop = source.index('text: "Search, filter, sort and subscribe to Steam Workshop wallpapers."')
+          display = source.index('placeholderText: "Automatic per-display name"')
+          account = source.index('text: String(root.remoteAction("steam_sign_in").label || "Sign in with Steam")')
+          if account <= workshop or account <= display:
+              raise SystemExit("Steam login controls must live in Display and service, not Workshop.")
+          print("Verified Workshop auto-feed and Steam account controls in the Display and service tab.")
+          PY
           grep -F 'control.workshopFilters' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'control.workshopDetails.fields' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
           grep -F 'control.setGlobalSetting("master_volume"' waywallen-display/extensions/kde/package/contents/ui/WaywallenConfigurationContent.qml
