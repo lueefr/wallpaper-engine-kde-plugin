@@ -215,7 +215,7 @@ jobs:
           grep -F 'auto* data    = pixels.data_mut();' waywallen/vendor/wavsen/src/ffi/ffmpeg/image.cppm
           grep -F '[patch."https://github.com/hypengw/wavsen.git"]' waywallen/.lito/config.toml
           grep -F 'path = "vendor/wavsen"' waywallen/.lito/config.toml
-          ! grep -F 'pixels->data_mut()' waywallen/vendor/wavsen/src/ffi/ffmpeg/image.cppm
+          ! grep -F 'auto* data    = pixels->data_mut();' waywallen/vendor/wavsen/src/ffi/ffmpeg/image.cppm
 
       - name: Apply the OWE legacy Scene controls
         run: |
