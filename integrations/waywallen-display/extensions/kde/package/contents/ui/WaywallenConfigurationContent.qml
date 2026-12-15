@@ -17,8 +17,13 @@ ColumnLayout {
         const query = root.libraryFilter.trim().toLowerCase();
         if (!query) return control.wallpapers;
         return control.wallpapers.filter(function(item) {
-            return String(item.name || "").toLowerCase().includes(query)
-                || String(item.type || "").toLowerCase().includes(query);
+            const searchable = [
+                item.name || item.title || "",
+                item.type || "",
+                item.id || "",
+                item.externalId || item.workshopid || ""
+            ].join(" ").toLowerCase();
+            return searchable.includes(query);
         });
     }
 
@@ -283,7 +288,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 QQC2.TextField {
                     Layout.fillWidth: true
-                    placeholderText: "Filter wallpapers…"
+                    placeholderText: "Search by name, type or Workshop ID…"
                     text: root.libraryFilter
                     onTextEdited: root.libraryFilter = text
                 }
@@ -294,7 +299,9 @@ ColumnLayout {
                     onClicked: root.libraryFilter = ""
                 }
                 QQC2.Label {
-                    text: root.filteredWallpapers.length + " wallpapers"
+                    text: root.libraryFilter.trim().length > 0
+                          ? root.filteredWallpapers.length + " of " + control.wallpapers.length + " wallpapers"
+                          : control.wallpapers.length + " wallpapers"
                     opacity: 0.7
                 }
             }
@@ -359,6 +366,26 @@ ColumnLayout {
                                     text: modelData.type === "scene" ? "3D" :
                                           modelData.type === "video" ? "VIDEO" : "WEB"
                                     opacity: 0.65
+                                }
+                                Rectangle {
+                                    anchors.top: parent.top
+                                    anchors.left: parent.left
+                                    anchors.margins: Kirigami.Units.smallSpacing
+                                    z: 1
+                                    width: typeBadge.implicitWidth + 12
+                                    height: typeBadge.implicitHeight + 6
+                                    radius: 4
+                                    color: "#bb000000"
+                                    visible: Boolean(modelData.type)
+
+                                    QQC2.Label {
+                                        id: typeBadge
+                                        anchors.centerIn: parent
+                                        text: String(modelData.type || "unknown").toUpperCase()
+                                        color: "white"
+                                        font.bold: true
+                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    }
                                 }
                             }
 
